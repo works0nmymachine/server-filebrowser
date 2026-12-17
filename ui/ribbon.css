@@ -1,0 +1,145 @@
+#ribbon {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 14px;
+  overflow-x: auto;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: thin;
+}
+#ribbon button {
+  position: relative;
+  font-size: 13px;
+  gap: 7px;
+  min-height: 36px;
+}
+#ribbon button svg {
+  color: var(--blue);
+}
+#ribbon button[aria-pressed="true"] {
+  background: var(--select);
+}
+#ribbon button[aria-pressed="true"]:after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 30%;
+  right: 30%;
+  height: 2px;
+  background: var(--blue);
+  border-radius: 1px;
+}
+#ribbon button:last-child {
+  margin-left: auto;
+}
+#workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+#workspace iframe {
+  width: 100%;
+  border: 0;
+  flex: 1;
+  min-height: 0;
+}
+.using-tools :is(nav, .tools, main, #count, #selection) {
+  display: none;
+}
+#toolTitle {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 18px;
+  background: #f6f9fc;
+  border-bottom: 1px solid var(--border);
+}
+#toolTitle span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  opacity: 0.8;
+}
+[data-theme="dark"] #toolTitle {
+  background: #202630;
+}
+#status {
+  z-index: 9;
+}
+@media (min-width: 701px) {
+  .tools [data-act="new"] {
+    display: none;
+  }
+}
+@media (max-width: 1150px) {
+  #ribbon {
+    padding: 4px 6px;
+  }
+  #ribbon button {
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 700px) {
+  #ribbon {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 3px;
+    gap: 1px;
+  }
+  #ribbon button {
+    font-size: clamp(10px, 2.7vw, 12px);
+    padding: 4px 0;
+    gap: 3px;
+    min-height: 44px;
+  }
+  #ribbon button:last-child {
+    margin: 0;
+  }
+  #toolTitle {
+    padding: 2px 8px;
+  }
+  #toolTitle button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .tools [data-act="new"] {
+    display: none;
+  }
+}
+@media (max-height: 500px) {
+  #ribbon {
+    display: flex;
+    overflow: auto;
+  }
+  #ribbon button {
+    padding-inline: 9px;
+  }
+}
+
+#account {
+  color: inherit;
+  text-decoration: none;
+}
+#account:hover {
+  text-decoration: underline;
+}
+#ribbon [data-tool="up2k"] svg {
+  width: 20px;
+}
+@media (max-width: 360px) {
+  .brand #logo {
+    display: flex;
+  }
+  .brand #logo img {
+    width: 24px;
+    height: 24px;
+  }
+}

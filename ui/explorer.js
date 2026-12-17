@@ -91,10 +91,13 @@ let cwd = "/",
   busy = false;
 let sortKey = "name",
   descending = false,
-  grid = localStorage.view === "grid",
+  grid =
+    localStorage.griden === undefined
+      ? localStorage.view === "grid"
+      : localStorage.griden === "1",
   generation = 0;
-const collator = new Intl.Collator(undefined, {
-  numeric: true,
+let collator = new Intl.Collator(undefined, {
+  numeric: localStorage.nsort !== "0",
   sensitivity: "base",
 });
 function message(s, error = false) {
@@ -204,7 +207,7 @@ async function load() {
     });
     bar.scrollLeft = bar.scrollWidth;
     const server = results.at(-1);
-    const account = server.account === "*" ? "Guest" : server.account;
+    const account = server.account === "*" ? "Guest (Login)" : server.account;
     $("#account").textContent =
       account +
       " · " +
@@ -233,6 +236,29 @@ function compareName(a, b) {
   return collator.compare(a.name, b.name);
 }
 function bytes(n) {
+  const fmt = localStorage.fszfmt;
+  if (fmt === "0") return String(n);
+  if (fmt === "1") return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  if (/^[2-7]c?$/.test(fmt)) {
+    const style = Number(fmt[0]),
+      base = style >= 6 ? 1000 : 1024;
+    const power = Math.min(
+      5,
+      Math.floor(Math.log(Math.max(1, n)) / Math.log(base)),
+    );
+    const value = n / base ** power;
+    const digits = Math.max(
+      0,
+      2 - (style % 2) - (value >= 10 ? 1 : 0) - (value >= 100 ? 1 : 0),
+    );
+    return (
+      Number(value.toFixed(digits)) +
+      " " +
+      (power
+        ? "KMGTP"[power - 1] + (style >= 6 ? "B" : style >= 4 ? "i" : "")
+        : "B")
+    );
+  }
   const k = Math.min(4, Math.floor(Math.log(Math.max(1, n)) / Math.log(1024)));
   return (
     Number((n / 1024 ** k).toFixed(1)) + " " + ["B", "KB", "MB", "GB", "TB"][k]
@@ -265,7 +291,7 @@ function render() {
       const x = a[sortKey],
         y = b[sortKey];
       return (
-        b.dir - a.dir ||
+        (localStorage.dir1st !== "0" && b.dir - a.dir) ||
         (descending ? -1 : 1) *
           ((typeof x === "number" ? x - y : collator.compare(x, y)) ||
             compareName(a, b))
@@ -275,13 +301,14 @@ function render() {
   for (const f of visible) {
     const row = el("div", "", "line item"),
       name = el("div", "", "name");
-    row.title = f.name;
+    if (localStorage.tooltips !== "0") row.title = f.name;
     name.append(art(f), el("span", f.name));
     row.append(
       name,
       el(
         "div",
         new Date(f.date * 1000).toLocaleString(undefined, {
+          ...(localStorage.utctid === "1" ? { timeZone: "UTC" } : {}),
           dateStyle: "short",
           timeStyle: "short",
         }),
@@ -334,6 +361,7 @@ function render() {
       if (!compact.matches) openItem(f);
     };
     row.oncontextmenu = (e) => {
+      if (localStorage.rcm_en === "0") return;
       e.preventDefault();
       if (!selected.includes(f)) selected = [f];
       update();
@@ -470,10 +498,21 @@ async function move(group, dest, rename, copy = false) {
     ? "Renamed"
     : (copy ? "Copied " : "Moved ") + group.length + " item(s)";
 }
+function archiveFormat() {
+  const formats = new Map([
+    ["tar", "tar"],
+    ["pax", "tar=pax"],
+    ["tgz", "tar=gz"],
+    ["txz", "tar=xz"],
+    ["zip_dos", "zip=dos"],
+    ["zip_crc", "zip=crc"],
+  ]);
+  return formats.get(localStorage.arc_fmt) || "zip";
+}
 function download(f) {
   const a = el("a");
-  a.href = f.path + (f.dir ? "/?zip" : "?dl");
-  a.download = f.name + (f.dir ? ".zip" : "");
+  a.href = f.path + (f.dir ? "/?" + archiveFormat() : "?dl");
+  a.download = f.dir ? "" : f.name;
   a.click();
 }
 // Copyparty streams a selection as a single ZIP, without buffering it in JS.
@@ -481,7 +520,7 @@ function downloadSelection() {
   if (selected.length === 1) return download(selected[0]);
   const form = el("form");
   form.method = "post";
-  form.action = cwd + "?zip";
+  form.action = cwd + "?" + archiveFormat();
   form.enctype = "multipart/form-data";
   for (const [name, value] of [
     ["act", "zip"],
@@ -511,7 +550,7 @@ function openItem(f) {
         : ["mp3", "ogg", "wav", "flac", "m4a"].includes(ext)
           ? "audio"
           : null;
-    if (!tag) return download(f);
+    if (!tag || localStorage.dlni === "1") return download(f);
     const media = el(tag);
     media.controls = true;
     media.alt = f.name;
@@ -604,6 +643,7 @@ const actions = {
 };
 function setView(value) {
   grid = value;
+  localStorage.griden = value ? "1" : "0";
   localStorage.view = value ? "grid" : "list";
   render();
 }
@@ -678,6 +718,7 @@ document.onpointerdown = (e) => {
   if (!menu.contains(e.target)) menu.hidden = true;
 };
 document.onkeydown = (e) => {
+  if (document.body.classList.contains("using-tools")) return;
   if (dialog.open || preview.open || e.target.matches("input,select")) return;
   const key = e.key.toLowerCase(),
     ctrl = e.ctrlKey || e.metaKey;
@@ -712,6 +753,7 @@ files.onclick = (e) => {
   }
 };
 files.oncontextmenu = (e) => {
+  if (localStorage.rcm_en === "0") return;
   if (!e.target.closest(".item")) {
     e.preventDefault();
     popup(e.clientX, e.clientY, ["new", "picker", "folder", "paste"]);
@@ -723,7 +765,7 @@ search.oninput = () => {
 };
 $("#searchBox").prepend(icon("search"));
 $("#drop").prepend(icon("upload"));
-$("#logo").append(art());
+
 window.onpopstate = load;
 
 // Read all batches. Chromium yields at most 100 entries per read.

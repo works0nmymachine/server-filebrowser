@@ -19,7 +19,7 @@ def exercise(url, source):
         page.goto(url)
 
         def click(action):
-            page.locator(f'[data-act="{action}"]').click()
+            page.locator('[data-tool="mkdir"]' if action == "new" else f'[data-act="{action}"]').click()
 
         def submit(value):
             page.fill("dialog input", value)
@@ -72,6 +72,45 @@ def exercise(url, source):
             row("nested").click()
             click("download")
         assert archive.value.path().read_bytes().startswith(b"PK")
+        # Exercise the actual embedded copyparty client in a nested directory.
+        expect(page.locator("#logo img")).to_be_visible()
+        for link in page.locator('link[rel="icon"]').all():
+            icon = page.request.get(url.rstrip("/") + link.get_attribute("href"))
+            assert icon.ok and icon.headers["content-type"].startswith("image/")
+        def tool(key):
+            page.locator(f'[data-tool="{key}"]').click()
+            if key != "files":
+                expect(panel.locator("#op_" + key)).to_be_visible()
+
+        panel = page.frame_locator("#workspace iframe")
+        for key in ["cfg", "search", "unpost", "up2k", "bup", "mkdir", "player", "msg"]:
+            tool(key)
+        panel.locator("#op_msg input[name=msg]").fill("hello")
+        panel.locator("#op_msg input[type=submit]").click()
+        expect(panel.locator("#op_msg")).to_contain_text("sent:")
+        tool("search")
+        query = panel.locator("#srch_namev")
+        expect(panel.locator("#wrap")).to_contain_text("nested")
+        query.fill("a #1")
+        query.press("Enter")
+        expect(panel.locator("#wrap")).to_contain_text("a #1.txt")
+        tool("cfg")
+        panel.locator("#arcfmt_tar").check()
+        tool("files")
+        row("nested").click()
+        with page.expect_download() as tar:
+            click("download")
+        import tarfile
+        assert tarfile.is_tarfile(tar.value.path())
+        tool("cfg")
+        panel.locator("#arcfmt_zip").check()
+        tool("new_md")
+        panel.locator("#op_new_md input[name=name]").fill("test-note.md")
+        panel.locator("#op_new_md input[type=submit]").click()
+        expect(panel.locator("body")).to_contain_text("test-note.md")
+        tool("player")
+        tool("files")
+        expect(row("test-note.md")).to_be_visible()
         page.click("header a")
         expect(page.locator("html")).to_have_id("ht_brw")
         phone = browser.new_page(viewport={"width": 390, "height": 820},
@@ -94,7 +133,7 @@ def exercise(url, source):
         phone.tap(".item .options")
         phone.locator("#menu").get_by_text("Copy", exact=True).tap()
         phone.tap('[data-act="up"]')
-        expect(phone.locator(".item .name")).to_have_text("empty")
+        expect(phone.locator(".item .name").first).to_have_text("empty")
         phone.tap("#more")
         phone.locator("#menu").get_by_text("Paste", exact=True).tap()
         expect(phone.locator(".item")).to_have_count(2)
@@ -108,6 +147,9 @@ def exercise(url, source):
         phone.locator(".item .name").filter(has_text="details.png").tap()
         phone.wait_for_function("document.querySelector('#preview img')?.naturalWidth > 0")
         phone.tap("#preview [aria-label='Close preview']")
+        phone.tap('[data-tool="cfg"]')
+        expect(phone.frame_locator("#workspace iframe").locator("#op_cfg")).to_be_visible()
+        phone.tap('[data-tool="files"]')
         for width in (320, 390, 700, 820):
             phone.set_viewport_size({"width":width,"height":800})
             assert phone.evaluate("document.body.scrollWidth <= innerWidth")

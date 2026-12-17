@@ -35,7 +35,7 @@ def main():
     else:
         sys.exit("ACCESS must be open or password.")
 
-    volume = f"/w::rwmd,{who}:c,e2d"
+    volume = f"/w::rwmd,{who}:c,e2ds"
     hours = env["KEEP_HOURS"]
     if not re.fullmatch(r"0|[1-9][0-9]{0,4}", hours):
         sys.exit("KEEP_HOURS must be 0 or 1 to 99999.")
@@ -44,9 +44,10 @@ def main():
 
     args.extend([
         "-i", env["BIND_IP"], "-p", env["PORT"], "--ipa", env["LAN_CIDR"],
+        "--favico", "", "--ufavico", "/.cpr/w/matrix32.png",
         "--name", "Matrix Transfer", "--hist", "/cfg/history", "--http-only",
         "--no-crt", "-s", "--no-html", "--no-readme", "--no-logues",
-        "--unpost", "0", "--no-dav", "--xvol", "-v", volume,
+        "--unpost", "43200", "--no-dav", "--xvol", "-v", volume,
     ])
     os.execv(sys.executable, args)
 

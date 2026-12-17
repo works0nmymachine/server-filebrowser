@@ -6,17 +6,33 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Matrix Transfer</title>
+<link rel="icon" sizes="16x16" type="image/png" href="/.cpr/w/matrix16.png">
+<link rel="icon" sizes="32x32" type="image/png" href="/.cpr/w/matrix32.png">
+<link rel="icon" sizes="any" type="image/svg+xml" href="/.cpr/w/matrix.svg">
+<link rel="apple-touch-icon" href="/.cpr/w/matrix180.png">
 <script nonce="{{ js_nonce }}">{% include "theme.js" %}</script>
-<style>{% include "explorer.css" %}</style>
+<style>{% include "explorer.css" %}
+{% include "ribbon.css" %}</style>
 <body>
-<header><div class="brand"><span id="logo"></span>Matrix Transfer</div><span class="spacer"></span><a href="?classic" title="Open the original interface for resumable uploads">Classic copyparty</a><select aria-label="Theme" id="theme"><option value="auto">Auto · Amsterdam</option><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select><div class="online" id="network">Connecting…</div></header>
+<script nonce="{{ js_nonce }}">
+// A native tool can reload its folder after a language change or form post.
+if (window.name === "matrixTools" && parent !== window && location.search !== "?classic")
+  location.replace(location.pathname+"?classic");
+</script>
+<header><div class="brand"><span id="logo"><img alt="" src="/.cpr/w/matrix.svg" width="32" height="32"></span>Matrix Transfer</div><span class="spacer"></span><a href="?classic" title="Open the original interface for resumable uploads">Classic copyparty</a><select aria-label="Theme" id="theme"><option value="auto">Auto · Amsterdam</option><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select><div class="online" id="network">Connecting…</div></header>
+<div id="ribbon" role="toolbar" aria-label="File and server tools"></div>
+<div id="workspace" hidden>
+<div id="toolTitle"><strong></strong><span></span><button aria-label="Close tool" title="Back to Files">✕</button></div>
+<iframe title="Copyparty tools" name="matrixTools"></iframe>
+</div>
+<template id="panelStyle">{% include "panel.css" %}</template>
 <nav>
 <button data-act="back" title="Back"></button><button data-act="up" title="Up one level"></button>
 <button data-act="refresh" title="Refresh"></button>
 <div id="path"></div><label id="searchBox"><input id="search" type="search" aria-label="Search current folder"></label>
 </nav>
 <div class="tools">
-<button data-act="new">New folder</button>
+<button data-act="new" hidden>New folder</button>
 <button data-act="upload" class="primary">Upload</button>
 <i></i>
 <button data-act="download">Download</button>
@@ -36,12 +52,13 @@
 </section>
 </main>
 <div id="transfer" hidden><progress></progress><span></span></div>
-<footer><span id="count"></span><span id="selection"></span><span class="spacer"></span><span id="account"></span><span id="disk"></span></footer>
+<footer><span id="count"></span><span id="selection"></span><span class="spacer"></span><a href="/?h" title="Login or manage your copyparty session" id="account"></a><span id="disk"></span></footer>
 <div id="status" role="status"></div>
 <div id="menu" hidden></div>
 <input hidden multiple type="file" id="picker"><input hidden type="file" id="folder" webkitdirectory multiple>
 <dialog><form><h2></h2><p></p><input required autocomplete="off" aria-label="Name"><div><button type="button">Cancel</button><button class="primary" type="submit"></button></div></form></dialog>
 <dialog id="preview"><div><strong></strong><button type="button" aria-label="Close preview">✕</button></div><article></article><button type="button" class="primary">Download</button></dialog>
-<script nonce="{{ js_nonce }}">{% include "explorer.js" %}</script>
+<script nonce="{{ js_nonce }}">{% include "explorer.js" %}
+{% include "ribbon.js" %}</script>
 </body></html>
 {% endif %}

@@ -1,0 +1,276 @@
+/* Scoped to the native client inside the tool workspace. */
+html[data-palette] {
+  --surface: #fff;
+  --raised: #f7f9fc;
+  --line: #dce3eb;
+  --ink: #1f2937;
+  --muted: #52647a;
+  --link: #0067c0;
+  --picked: #e2f1ff;
+  --edge: #98c9f8;
+  color-scheme: light;
+}
+html[data-palette="dark"] {
+  --surface: #191e26;
+  --raised: #242c37;
+  --line: #3e4a5a;
+  --ink: #ecf2fb;
+  --muted: #bfcbda;
+  --link: #87caff;
+  --picked: #1e466a;
+  --edge: #3877aa;
+  color-scheme: dark;
+}
+html[data-palette],
+html[data-palette] body {
+  font:
+    14px/1.5 "Segoe UI",
+    system-ui,
+    sans-serif !important;
+  color: var(--ink) !important;
+  background: var(--surface) !important;
+  text-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  min-width: 0 !important;
+}
+#ops,
+#acc_info,
+#tree,
+#srv_info,
+#path,
+#tth {
+  display: none !important;
+}
+html[data-palette] body :is(#wrap, .opview, #srch_form, #files) {
+  margin: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  box-sizing: border-box !important;
+  box-shadow: none !important;
+  float: none !important;
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+}
+html[data-palette] .opview.act {
+  padding: 16px 20px !important;
+  border: 0 !important;
+  overflow: auto;
+}
+html[data-palette] #srch_form {
+  padding: 0 !important;
+}
+html[data-palette] #wrap {
+  padding: 0 20px 72px !important;
+  overflow: auto;
+}
+html[data-palette] #op_cfg.act {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr));
+  gap: 12px;
+}
+html[data-palette] .opbox > div:not(#u2err) {
+  background: var(--raised) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 8px;
+  margin: 0 !important;
+  padding: 12px !important;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+html[data-palette] #op_cfg > div {
+  display: block;
+  min-width: 0;
+}
+#op_cfg > div:first-child,
+#op_cfg > div:has(#arc_fmt, #ask_up, #hiddenc) {
+  grid-column: 1/-1;
+}
+html[data-palette] .opview h3 {
+  font:
+    600 14px "Segoe UI",
+    system-ui,
+    sans-serif !important;
+  color: var(--ink) !important;
+  margin: 0 0 8px !important;
+  text-transform: capitalize;
+}
+html[data-palette]
+  .opview
+  :is(
+    .btn,
+    input:not([type="checkbox"], [type="radio"]),
+    select,
+    button,
+    textarea
+  ) {
+  color: var(--ink) !important;
+  background: var(--surface) !important;
+  border: 1px solid var(--line) !important;
+  font:
+    13px "Segoe UI",
+    system-ui,
+    sans-serif !important;
+  border-radius: 5px !important;
+  padding: 7px 10px !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  max-width: 100%;
+}
+html[data-palette] #op_cfg .btn {
+  display: inline-block;
+  margin: 2px !important;
+}
+html[data-palette] #op_cfg select {
+  width: 100%;
+  box-sizing: border-box;
+}
+html[data-palette] .opview :is(.btn.on, .btn:hover) {
+  color: var(--link) !important;
+  background: var(--picked) !important;
+  border-color: var(--edge) !important;
+}
+html[data-palette] .opview :is(.btn.on):before {
+  content: "✓ ";
+  font-weight: bold;
+}
+html[data-palette] .opview input[type="submit"] {
+  background: #0067c0 !important;
+  color: white !important;
+  cursor: pointer;
+}
+html[data-palette] .opview form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+html[data-palette] .opview form input.i {
+  width: min(380px, 90%);
+  min-width: 0;
+}
+html[data-palette] .opview :is(a, label),
+html[data-palette] #files a {
+  color: var(--link);
+  text-shadow: none !important;
+}
+html[data-palette] #files :is(td, th) {
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  padding: 7px 8px !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--line) !important;
+  font:
+    13px "Segoe UI",
+    system-ui,
+    sans-serif !important;
+}
+html[data-palette] #files th {
+  background: var(--raised) !important;
+  color: var(--muted) !important;
+}
+html[data-palette] #files tr:is(:hover, .sel) td {
+  background: var(--picked) !important;
+}
+html[data-palette] #arc_fmt span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px 4px 0;
+}
+html[data-palette] #arc_fmt label {
+  color: var(--ink) !important;
+}
+html[data-palette] #op_player.act,
+html[data-palette] #srch_form {
+  gap: 10px;
+}
+@media (max-width: 700px) {
+  html[data-palette] .opview.act {
+    padding: 8px !important;
+  }
+  html[data-palette] #wrap {
+    padding-inline: 8px !important;
+  }
+  html[data-palette] #op_cfg.act {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-palette] .opview input:not([type="radio"], [type="checkbox"]) {
+    font-size: 16px !important;
+    box-sizing: border-box;
+  }
+  html[data-palette] .opview .btn {
+    min-height: 22px;
+    line-height: 22px !important;
+  }
+}
+html[data-palette] #op_cfg input[type="text"] {
+  min-width: 56px;
+  box-sizing: border-box;
+}
+html[data-palette] #op_cfg h3 {
+  border: 0 !important;
+}
+html[data-palette] #u2btn {
+  background: #096bc2 !important;
+  color: white !important;
+  border: 1px solid #177dce !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+html[data-palette] #u2conf label {
+  border-radius: 6px !important;
+  background: var(--raised) !important;
+  border: 1px solid var(--line) !important;
+  box-shadow: none !important;
+}
+html[data-palette] #u2conf input:checked + label {
+  background: var(--picked) !important;
+  border-color: var(--edge) !important;
+}
+html[data-palette] #u2conf :is(#nthread_add, #nthread_sub) {
+  background: #096bc2 !important;
+  border-radius: 4px;
+  color: white !important;
+}
+html[data-palette] #u2conf #nthread {
+  padding: 3px !important;
+  min-width: 32px;
+}
+html[data-palette] #u2etas,
+html[data-palette] #u2cards a {
+  background: var(--raised) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line) !important;
+}
+html[data-palette] #u2cards a.act {
+  background: var(--picked) !important;
+  color: var(--link) !important;
+}
+html[data-palette] #srch_form {
+  border: none !important;
+}
+html[data-palette] #srch_form table {
+  border: 0 !important;
+  box-sizing: border-box !important;
+  max-width: 100%;
+}
+html[data-palette] #srch_form input[type="text"] {
+  box-sizing: border-box !important;
+  max-width: 100% !important;
+}
+@media (max-width: 700px) {
+  html[data-palette] #srch_form :is(table, tbody, tr, td) {
+    display: block;
+    width: 100% !important;
+    box-sizing: border-box;
+  }
+  html[data-palette] #srch_form td:first-child {
+    display: none;
+  }
+  html[data-palette] #srch_form input[type="text"] {
+    width: 100% !important;
+  }
+}

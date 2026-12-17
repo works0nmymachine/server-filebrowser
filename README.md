@@ -1,10 +1,10 @@
-# Matrix Transfer
+# <img src="ui/matrix.svg" width="36" alt=""> Matrix Transfer
 
 A Windows Explorer-style browser for a shared transfer folder on an Ubuntu home server. Built on [copyparty](https://github.com/9001/copyparty) 1.20.29. The Docker image adds a browser template, CSS and JavaScript. Copyparty handles the filesystem, HTTP transfers, permissions and login.
 
 ![Details view with a folder selected](docs/details.png)
 
-[Dark mode](docs/dark.png) · [Phone layout](docs/mobile.png) · [Large icons](docs/icons.png) · [Right-click menu](docs/menu.png) · [Delete confirmation](docs/delete.png)
+[Settings](docs/settings.png) · [Mobile settings](docs/mobile-settings.png) · [Dark mode](docs/dark.png) · [Phone layout](docs/mobile.png) · [Large icons](docs/icons.png) · [Right-click menu](docs/menu.png) · [Delete confirmation](docs/delete.png)
 
 ## Install on Ubuntu
 
@@ -38,14 +38,36 @@ docker compose down
 docker compose -f "$HOME/copyparty/compose.yaml" up -d copyparty
 ```
 
+## Toolbar
+
+Choose **Files** or the close button to return to Explorer. The other tools use copyparty's bundled client inside a Windows-style panel, sharing your current folder and login. The same toolbar fits in two rows on a phone.
+
+| Button | What it does |
+| --- | --- |
+| Search all | Search indexed folders by path, name, size, date or advanced query. The Explorer search box still filters just the current folder. |
+| My uploads | Remove recent uploads within 12 hours from the same IP address and account, or cancel incomplete uploads. This is separate from ordinary Delete. |
+| Resumable | Use up2k for parallel, verified transfers. To resume, select the same files in the same folder again. Keep the tab open during transfers. |
+| Basic upload | Send files through a standard form. |
+| New folder | Create a directory at the displayed path. |
+| New file | Create a text or Markdown file. Include the extension. Save edits before switching tools. |
+| Message | Write a message to the server log. Do not send secrets. |
+| Player | Configure the media player, playback behavior and equalizer. Playback and conversion depend on codecs and server features. |
+| Settings | Configure browsing, language, file sizes, archive type, up2k, keyboard and context menu behavior. |
+
+![Settings in the transfer toolbar](docs/settings.png)
+
+Explorer shares the archive choice, grid selection, standard size formats, folders-first and natural sorting, UTC dates, forced downloads and context menu toggle. Native-only options such as language, advanced selection, upload tuning and player settings apply inside the tool panels and Classic copyparty. The main Explorer theme selector controls the window and panel colors. The server still restricts hidden files, thumbnail generation and active HTML. Client switches cannot grant additional access.
+
+Existing files are indexed at startup. The initial scan may delay uploads on a large share. The index lives in the private state directory. Keep that directory outside the transfer folder.
+
 ## Using the browser
 
-- Click to select, double-click to open a folder, preview supported images, video or audio, or download other files. Playback depends on your browser. Use Ctrl or Shift to select multiple items. Download a folder or several selected items to get one ZIP.
+- Click to select, double-click to open a folder, preview supported images, video or audio, or download other files. Playback depends on your browser. Use Ctrl or Shift to select multiple items. Download a folder or several selected items to get one archive (ZIP by default).
 - Drag files or entire folders from your computer onto the current folder, a folder row, the sidebar or a breadcrumb. The Upload menu also has file and folder pickers. A folder picker can omit empty folders. Desktop drag and drop preserves them in browsers with directory entry support.
 - Drag an existing item to another folder to move it. You can also use Cut, Copy and Paste, including Ctrl+X, Ctrl+C and Ctrl+V. Copies stay on the server. Right-click a destination folder to paste inside it.
 - Press F2 to rename. Select a folder and click Delete, press Delete, or right-click and choose Delete. The confirmation covers the entire folder tree. There is no recycle bin.
 - Search filters the current folder. Click column headings to sort. The Details and Large icons buttons remember your preference in this browser.
-- Choose **Classic copyparty** for resumable uploads and the original tools. Return via the browser Back button. The Explorer uploader sends one file at a time. Avoid duplicate names and hidden files. Interrupted or failed batches may leave partial results. Refresh to see changes made by other users.
+- Choose **Classic copyparty** for the original full-page interface. Return via the browser Back button. The Explorer uploader sends one file at a time. Avoid duplicate names and hidden files. Interrupted or failed batches may leave partial results. Refresh to see changes made by other users.
 
 ### Appearance and mobile controls
 
@@ -78,4 +100,4 @@ Check startup with `docker compose logs --tail=40`. Update with `git pull --ff-o
 
 ## Browser test
 
-With Docker, Python Playwright and Chromium installed, run `python3 tests/explorer.py`. It builds a temporary copy with separate data and a loopback listener on an available port. It exercises folder upload and drop, moves, renaming, download integrity, deletion, cut/paste, ZIP download, mobile controls, theme switching, image preview and access to the original interface.
+With Docker, Python Playwright and Chromium installed, run `python3 tests/explorer.py`. It builds a temporary copy with separate data and a loopback listener on an available port. It exercises folder upload and drop, moves, renaming, download integrity, deletion, cut/paste, ZIP download, mobile controls, theme switching, image preview, the toolbar panels, indexed search, server messages, TAR downloads, Markdown creation, bookmark icons and access to the original interface.
