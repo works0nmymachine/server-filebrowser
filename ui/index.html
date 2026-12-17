@@ -6,9 +6,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Matrix Transfer</title>
+<script nonce="{{ js_nonce }}">{% include "theme.js" %}</script>
 <style>{% include "explorer.css" %}</style>
 <body>
-<header><div class="brand"><span id="logo"></span>Matrix Transfer</div><span class="spacer"></span><a href="?classic" title="Open the original interface for resumable uploads">Classic copyparty</a><div class="online" id="network">Connecting…</div></header>
+<header><div class="brand"><span id="logo"></span>Matrix Transfer</div><span class="spacer"></span><a href="?classic" title="Open the original interface for resumable uploads">Classic copyparty</a><select aria-label="Theme" id="theme"><option value="auto">Auto · Amsterdam</option><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select><div class="online" id="network">Connecting…</div></header>
 <nav>
 <button data-act="back" title="Back"></button><button data-act="up" title="Up one level"></button>
 <button data-act="refresh" title="Refresh"></button>
@@ -19,24 +20,28 @@
 <button data-act="upload" class="primary">Upload</button>
 <i></i>
 <button data-act="download">Download</button>
+<button data-act="copy">Copy</button>
 <button data-act="cut">Cut</button>
 <button data-act="paste">Paste</button>
 <button data-act="rename">Rename</button>
 <button data-act="delete">Delete</button>
 <span class="spacer"></span><button data-act="list" title="Details"></button><button data-act="grid" title="Large icons"></button>
-</div>
+<button id="more" aria-label="More actions">•••</button></div>
 <main>
-<aside><div id="tree"></div><div id="disk"></div></aside>
+<aside><div id="tree"></div></aside>
 <section>
 <div id="columns" class="line"></div>
 <div id="files"></div>
 <div id="drop">Drop files or folders here to upload</div>
 </section>
 </main>
-<footer><span id="count"></span><span id="selection"></span><span class="spacer"></span><span id="status" role="status"></span></footer>
+<div id="transfer" hidden><progress></progress><span></span></div>
+<footer><span id="count"></span><span id="selection"></span><span class="spacer"></span><span id="account"></span><span id="disk"></span></footer>
+<div id="status" role="status"></div>
 <div id="menu" hidden></div>
 <input hidden multiple type="file" id="picker"><input hidden type="file" id="folder" webkitdirectory multiple>
 <dialog><form><h2></h2><p></p><input required autocomplete="off" aria-label="Name"><div><button type="button">Cancel</button><button class="primary" type="submit"></button></div></form></dialog>
+<dialog id="preview"><div><strong></strong><button type="button" aria-label="Close preview">✕</button></div><article></article><button type="button" class="primary">Download</button></dialog>
 <script nonce="{{ js_nonce }}">{% include "explorer.js" %}</script>
 </body></html>
 {% endif %}

@@ -1,5 +1,7 @@
 """Run from the repo root with Python Playwright, Chromium and Docker Compose."""
 import os
+from zipfile import ZipFile
+from datetime import datetime, timezone
 from pathlib import Path
 import shutil
 import subprocess
@@ -72,6 +74,44 @@ def exercise(url, source):
         assert archive.value.path().read_bytes().startswith(b"PK")
         page.click("header a")
         expect(page.locator("html")).to_have_id("ht_brw")
+        phone = browser.new_page(viewport={"width": 390, "height": 820},
+                                 has_touch=True, is_mobile=True, timezone_id="America/New_York")
+        phone.set_default_timeout(5000)
+        phone.clock.set_fixed_time(datetime(2026, 6, 21, 4, tzinfo=timezone.utc))
+        phone.goto(url)
+        expect(phone.locator("html")).to_have_attribute("data-theme", "light")
+        phone.clock.set_fixed_time(datetime(2026, 12, 21, 4, tzinfo=timezone.utc))
+        phone.reload()
+        expect(phone.locator("html")).to_have_attribute("data-theme", "dark")
+        phone.select_option("#theme", "light")
+        phone.reload()
+        expect(phone.locator("html")).to_have_attribute("data-theme", "light")
+        phone.select_option("#theme", "system")
+        phone.emulate_media(color_scheme="dark")
+        expect(phone.locator("html")).to_have_attribute("data-theme", "dark")
+        phone.tap(".item .name")
+        phone.get_by_text("empty", exact=True).last.tap()
+        phone.tap(".item .options")
+        phone.locator("#menu").get_by_text("Copy", exact=True).tap()
+        phone.tap('[data-act="up"]')
+        expect(phone.locator(".item .name")).to_have_text("empty")
+        phone.tap("#more")
+        phone.locator("#menu").get_by_text("Paste", exact=True).tap()
+        expect(phone.locator(".item")).to_have_count(2)
+        for checkbox in phone.locator(".check").all():
+            checkbox.tap()
+        with phone.expect_download() as multi:
+            phone.tap('[data-act="download"]')
+        with ZipFile(multi.value.path()) as z:
+            assert len([n for n in z.namelist() if n.endswith("a #1.txt")]) == 2, z.namelist()
+        phone.set_input_files("#picker", Path("docs/details.png").resolve())
+        phone.locator(".item .name").filter(has_text="details.png").tap()
+        phone.wait_for_function("document.querySelector('#preview img')?.naturalWidth > 0")
+        phone.tap("#preview [aria-label='Close preview']")
+        for width in (320, 390, 700, 820):
+            phone.set_viewport_size({"width":width,"height":800})
+            assert phone.evaluate("document.body.scrollWidth <= innerWidth")
+            assert phone.evaluate("document.querySelector('.tools').scrollWidth <= innerWidth")
         browser.close()
 
 
@@ -87,7 +127,7 @@ if __name__ == "__main__":
             shutil.copy(name, root)
         shutil.copytree("ui", root / "ui")
         env = dict(os.environ, PUID=str(os.getuid()), PGID=str(os.getgid()),
-                   BIND_IP="127.0.0.1", LAN_CIDR="127.0.0.1/32", PORT="19521",
+                   BIND_IP="127.0.0.1", LAN_CIDR="127.0.0.1/32",
                    TRANSFER_DIR="./transfers", ACCESS="open", PASSWORD="", KEEP_HOURS="0")
         def compose(*args):
             subprocess.run(["docker", "compose", "-p", project, *args], cwd=root,
@@ -97,15 +137,17 @@ if __name__ == "__main__":
         import time
         project = "explorer-test-" + uuid4().hex[:8]
         with socket.socket() as check:
-            check.bind(("127.0.0.1", 19521))
+            check.bind(("127.0.0.1", 0))
+            port = check.getsockname()[1]
+            env["PORT"] = str(port)
         try:
             compose("up", "-d", "--build")
             for _ in range(50):
                 try:
-                    with socket.create_connection(("127.0.0.1", 19521)):
+                    with socket.create_connection(("127.0.0.1", port)):
                         break
                 except OSError:
                     time.sleep(.1)
-            exercise("http://127.0.0.1:19521/", source)
+            exercise(f"http://127.0.0.1:{port}/", source)
         finally:
             compose("down", "--rmi", "local")

@@ -4,7 +4,7 @@ A Windows Explorer-style browser for a shared transfer folder on an Ubuntu home 
 
 ![Details view with a folder selected](docs/details.png)
 
-[Large icons](docs/icons.png) · [Right-click menu](docs/menu.png) · [Delete confirmation](docs/delete.png)
+[Dark mode](docs/dark.png) · [Phone layout](docs/mobile.png) · [Large icons](docs/icons.png) · [Right-click menu](docs/menu.png) · [Delete confirmation](docs/delete.png)
 
 ## Install on Ubuntu
 
@@ -40,12 +40,20 @@ docker compose -f "$HOME/copyparty/compose.yaml" up -d copyparty
 
 ## Using the browser
 
-- Click to select, double-click to open a folder or download a file. Use Ctrl or Shift to select multiple items. Download a folder to get a ZIP.
+- Click to select, double-click to open a folder, preview supported images, video or audio, or download other files. Playback depends on your browser. Use Ctrl or Shift to select multiple items. Download a folder or several selected items to get one ZIP.
 - Drag files or entire folders from your computer onto the current folder, a folder row, the sidebar or a breadcrumb. The Upload menu also has file and folder pickers. A folder picker can omit empty folders. Desktop drag and drop preserves them in browsers with directory entry support.
-- Drag an existing item to another folder to move it. You can also use Cut and Paste, including Ctrl+X and Ctrl+V. Right-click a destination folder to paste inside it.
+- Drag an existing item to another folder to move it. You can also use Cut, Copy and Paste, including Ctrl+X, Ctrl+C and Ctrl+V. Copies stay on the server. Right-click a destination folder to paste inside it.
 - Press F2 to rename. Select a folder and click Delete, press Delete, or right-click and choose Delete. The confirmation covers the entire folder tree. There is no recycle bin.
 - Search filters the current folder. Click column headings to sort. The Details and Large icons buttons remember your preference in this browser.
 - Choose **Classic copyparty** for resumable uploads and the original tools. Return via the browser Back button. The Explorer uploader sends one file at a time. Avoid duplicate names and hidden files. Interrupted or failed batches may leave partial results. Refresh to see changes made by other users.
+
+### Appearance and mobile controls
+
+The theme selector defaults to **Auto · Amsterdam**. It estimates local sunrise and sunset in the browser, including summer time, without contacting a weather service or requesting your location. Hover over the selector to see today's times. Choose **Light**, **Dark** or **System** to override it. The choice is saved per browser.
+
+On a phone, tap a name to open it. Use checkboxes for multiple items. Tap the three dots beside an item for its actions. After Copy or Cut, open the destination and choose **Paste** from the toolbar's three dots. The same menu opens Classic copyparty.
+
+The bottom bar shows free space from copyparty, item counts and the size of selected files. Desktop also shows account permissions and any configured upload lifetime. Refresh the folder to update these values. During uploads the progress bar shows the file number, bytes sent and average speed for this batch.
 
 ![Folder context menu](docs/menu.png)
 
@@ -70,4 +78,4 @@ Check startup with `docker compose logs --tail=40`. Update with `git pull --ff-o
 
 ## Browser test
 
-With Docker, Python Playwright and Chromium installed, run `python3 tests/explorer.py`. It builds a temporary copy with separate data and a loopback listener on port 19521. It exercises folder upload and drop, moves, renaming, download integrity, deletion, cut/paste, ZIP download and access to the original interface.
+With Docker, Python Playwright and Chromium installed, run `python3 tests/explorer.py`. It builds a temporary copy with separate data and a loopback listener on an available port. It exercises folder upload and drop, moves, renaming, download integrity, deletion, cut/paste, ZIP download, mobile controls, theme switching, image preview and access to the original interface.

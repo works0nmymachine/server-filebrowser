@@ -6,7 +6,13 @@ const el = (tag, text, cls) => {
   node.textContent = text || "";
   return node;
 };
+const compact = matchMedia("(max-width: 700px), (pointer: coarse)");
+let copying = false,
+  statusTimer;
 const paths = {
+  copy: "M8 8h13v13H8zM15 5V3H3v12h2",
+  all: "M3 3h18v18H3zM7 12l3 3 7-7",
+  classic: "M4 5h16v14H4zM4 9h16",
   back: "M20 12H4m7-7-7 7 7 7",
   up: "M12 21V3m-7 7 7-7 7 7",
   refresh: "M20 10a8 8 0 1 0-2 8M20 4v6h-6",
@@ -92,6 +98,8 @@ const collator = new Intl.Collator(undefined, {
   sensitivity: "base",
 });
 function message(s, error = false) {
+  clearTimeout(statusTimer);
+  if (s) statusTimer = setTimeout(() => message(""), error ? 9000 : 3200);
   $("#status").textContent = s;
   $("#status").classList.toggle("error", error);
   $("#status").title = s;
@@ -134,6 +142,9 @@ async function listing(path) {
       ...data.files.map((f) => parse(f, false)),
     ],
     info: data.srvinf,
+    account: data.acct,
+    perms: data.perms,
+    lifetime: data.cfg?.lifetime,
   };
 }
 function route(path) {
@@ -192,6 +203,13 @@ async function load() {
       document.title = name + " – Matrix Transfer";
     });
     bar.scrollLeft = bar.scrollWidth;
+    const server = results.at(-1);
+    const account = server.account === "*" ? "Guest" : server.account;
+    $("#account").textContent =
+      account +
+      " · " +
+      server.perms.filter((p) => p !== "get").join(", ") +
+      (server.lifetime ? " · " + server.lifetime / 3600 + "h expiry" : "");
     $("#disk").replaceChildren(
       icon("drive"),
       (results[0].info || "")
@@ -272,7 +290,31 @@ function render() {
       el("div", f.type, "type"),
       el("div", f.dir ? "" : bytes(f.size), "size"),
     );
+    const check = el("input", "", "check");
+    check.type = "checkbox";
+    check.setAttribute("aria-label", "Select " + f.name);
+    check.onclick = (e) => e.stopPropagation();
+    check.onchange = () => {
+      selected = check.checked
+        ? selected.concat(f)
+        : selected.filter((x) => x !== f);
+      update();
+    };
+    const options = el("button", "•••", "options");
+    options.setAttribute("aria-label", "Actions for " + f.name);
+    options.onclick = (e) => {
+      e.stopPropagation();
+      if (!selected.includes(f)) selected = [f];
+      update();
+      popup(e.clientX, e.clientY, itemActions);
+    };
+    row.append(check, options);
     row.onclick = (e) => {
+      if (compact.matches) {
+        if (!selected.length) openItem(f);
+        else check.click();
+        return;
+      }
       if (e.shiftKey && visible.includes(anchor)) {
         const a = visible.indexOf(anchor),
           b = visible.indexOf(f);
@@ -288,19 +330,14 @@ function render() {
       }
       update();
     };
-    row.ondblclick = () => openItem(f);
+    row.ondblclick = () => {
+      if (!compact.matches) openItem(f);
+    };
     row.oncontextmenu = (e) => {
       e.preventDefault();
       if (!selected.includes(f)) selected = [f];
       update();
-      popup(e.clientX, e.clientY, [
-        "open",
-        "download",
-        "cut",
-        "paste",
-        "rename",
-        "delete",
-      ]);
+      popup(e.clientX, e.clientY, itemActions);
     };
     row.draggable = true;
     row.ondragstart = (e) => {
@@ -328,14 +365,19 @@ function render() {
 }
 function update() {
   [...files.querySelectorAll(".item")].forEach((row, i) => {
+    row.querySelector(".check").checked = selected.includes(visible[i]);
     row.classList.toggle("selected", selected.includes(visible[i]));
     row.classList.toggle(
       "cut",
-      clipboard.some((f) => f.path === visible[i].path),
+      !copying && clipboard.some((f) => f.path === visible[i].path),
     );
   });
   $("#selection").textContent = selected.length
-    ? selected.length + " selected"
+    ? selected.length +
+      " selected" +
+      (selected.some((f) => f.dir)
+        ? ""
+        : " · " + bytes(selected.reduce((n, f) => n + f.size, 0)))
     : "";
   const disabled = {
     back: !history.state?.folder,
@@ -343,6 +385,7 @@ function update() {
     rename: selected.length !== 1,
     delete: !selected.length,
     cut: !selected.length,
+    copy: !selected.length,
     download: !selected.length,
     paste: !clipboard.length,
   };
@@ -392,6 +435,7 @@ async function run(fn) {
   } catch (e) {
     message(e.message, true);
   } finally {
+    $("#transfer").hidden = true;
     busy = false;
     await load();
     update();
@@ -404,7 +448,7 @@ async function mkdir(path, name) {
   body.append("name", name);
   await request(path, { method: "POST", body });
 }
-async function move(group, dest, rename) {
+async function move(group, dest, rename, copy = false) {
   const names = new Set((await listing(dest)).entries.map((x) => x.name));
   for (const f of group) {
     const name = rename || f.name;
@@ -415,12 +459,16 @@ async function move(group, dest, rename) {
   }
   for (const f of group) {
     await request(
-      f.path + "?move=" + encode(decodeURIComponent(dest) + (rename || f.name)),
+      f.path +
+        (copy ? "?copy=" : "?move=") +
+        encode(decodeURIComponent(dest) + (rename || f.name)),
       { method: "POST" },
     );
     clipboard = clipboard.filter((x) => x.path !== f.path);
   }
-  return rename ? "Renamed" : "Moved " + group.length + " item(s)";
+  return rename
+    ? "Renamed"
+    : (copy ? "Copied " : "Moved ") + group.length + " item(s)";
 }
 function download(f) {
   const a = el("a");
@@ -428,9 +476,55 @@ function download(f) {
   a.download = f.name + (f.dir ? ".zip" : "");
   a.click();
 }
+// Copyparty streams a selection as a single ZIP, without buffering it in JS.
+function downloadSelection() {
+  if (selected.length === 1) return download(selected[0]);
+  const form = el("form");
+  form.method = "post";
+  form.action = cwd + "?zip";
+  form.enctype = "multipart/form-data";
+  for (const [name, value] of [
+    ["act", "zip"],
+    ["files", selected.map((f) => encode(f.name)).join("\n")],
+  ]) {
+    const input = el("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.append(input);
+  }
+  document.body.append(form);
+  form.submit();
+  form.remove();
+}
+const preview = $("#preview");
+preview.querySelector("button").onclick = () => preview.close();
+preview.onclose = () => preview.querySelector("article").replaceChildren();
 function openItem(f) {
   if (f.dir) route(f.path + "/");
-  else download(f);
+  else {
+    const ext = f.name.split(".").pop().toLowerCase();
+    const tag = ["png", "jpg", "jpeg", "webp", "gif", "avif"].includes(ext)
+      ? "img"
+      : ["mp4", "webm", "m4v"].includes(ext)
+        ? "video"
+        : ["mp3", "ogg", "wav", "flac", "m4a"].includes(ext)
+          ? "audio"
+          : null;
+    if (!tag) return download(f);
+    const media = el(tag);
+    media.controls = true;
+    media.alt = f.name;
+    media.onerror = () =>
+      preview
+        .querySelector("article")
+        .replaceChildren("Preview unavailable for this file.");
+    media.src = f.path;
+    preview.querySelector("strong").textContent = f.name;
+    preview.querySelector("article").replaceChildren(media);
+    preview.querySelector(".primary").onclick = () => download(f);
+    preview.showModal();
+  }
 }
 const actions = {
   back: () => history.back(),
@@ -446,15 +540,27 @@ const actions = {
   picker: () => $("#picker").click(),
   folder: () => $("#folder").click(),
   open: () => openItem(selected[0]),
-  download: () => selected.forEach(download),
+  download: downloadSelection,
+  classic: () => location.assign(cwd + "?classic"),
+  all: () => {
+    selected = selected.length === visible.length ? [] : visible.slice();
+    update();
+  },
+  copy: () => {
+    actions.cut();
+    copying = true;
+    update();
+  },
   grid: () => setView(true),
   list: () => setView(false),
   cut: () => {
+    copying = false;
     clipboard = selected.slice();
+    if (compact.matches) selected = [];
     update();
     message("Open a folder and choose Paste");
   },
-  paste: () => run(() => move(clipboard.slice(), cwd)),
+  paste: () => run(() => move(clipboard.slice(), cwd, null, copying)),
   new: async () => {
     const dest = cwd,
       name = await promptUser(
@@ -501,15 +607,47 @@ function setView(value) {
   localStorage.view = value ? "grid" : "list";
   render();
 }
+const itemActions = [
+  "open",
+  "download",
+  "copy",
+  "cut",
+  "paste",
+  "rename",
+  "delete",
+];
+$("#more").onclick = (e) => {
+  const rect = e.currentTarget.getBoundingClientRect();
+  popup(rect.right, rect.bottom, [
+    "all",
+    "copy",
+    "cut",
+    "paste",
+    "rename",
+    "delete",
+    "classic",
+  ]);
+};
 function popup(x, y, keys) {
   menu.replaceChildren();
   for (const a of keys) {
     const label =
-      { picker: "Upload files", folder: "Upload folder", open: "Open" }[a] ||
-      $('[data-act="' + a + '"]').textContent;
+      {
+        classic: "Classic copyparty",
+        all:
+          visible.length && selected.length === visible.length
+            ? "Deselect all"
+            : "Select all",
+        picker: "Upload files",
+        folder: "Upload folder",
+        open: "Open",
+      }[a] || $('[data-act="' + a + '"]').textContent;
     const b = el("button", label);
     b.prepend(icon(a === "picker" ? "upload" : a));
-    b.disabled = busy || $('[data-act="' + a + '"]')?.disabled;
+    b.disabled =
+      busy ||
+      (a === "open" && selected.length !== 1) ||
+      $('[data-act="' + a + '"]')?.disabled;
     const into =
       a === "paste" &&
       keys.includes("open") &&
@@ -518,7 +656,10 @@ function popup(x, y, keys) {
     if (into) b.lastChild.textContent = "Paste into folder";
     b.onclick = () => {
       menu.hidden = true;
-      if (into) run(() => move(clipboard.slice(), selected[0].path + "/"));
+      if (into)
+        run(() =>
+          move(clipboard.slice(), selected[0].path + "/", null, copying),
+        );
       else actions[a](b);
     };
     menu.append(b);
@@ -537,7 +678,7 @@ document.onpointerdown = (e) => {
   if (!menu.contains(e.target)) menu.hidden = true;
 };
 document.onkeydown = (e) => {
-  if (dialog.open || e.target.tagName === "INPUT") return;
+  if (dialog.open || preview.open || e.target.matches("input,select")) return;
   const key = e.key.toLowerCase(),
     ctrl = e.ctrlKey || e.metaKey;
   if (key === "escape") {
@@ -555,7 +696,7 @@ document.onkeydown = (e) => {
     return;
   }
   const a = ctrl
-    ? { x: "cut", v: "paste" }[key]
+    ? { x: "cut", c: "copy", v: "paste" }[key]
     : { delete: "delete", f2: "rename", backspace: "up" }[key];
   if (a) {
     e.preventDefault();
@@ -601,17 +742,11 @@ async function walk(entry, prefix, queue) {
     for (const child of batch) await walk(child, parts, queue);
   }
 }
-function send(path, file) {
+function send(path, file, progress) {
   return new Promise((ok, no) => {
     const x = new XMLHttpRequest();
     x.open("PUT", path + "?j");
-    x.upload.onprogress = (e) =>
-      message(
-        file.name +
-          " · " +
-          Math.round((e.loaded * 100) / Math.max(1, file.size)) +
-          "%",
-      );
+    x.upload.onprogress = (e) => progress(e.loaded);
     x.onerror = () => no(Error("Connection lost during " + file.name));
     x.onload = () =>
       x.status >= 200 && x.status < 300
@@ -639,6 +774,13 @@ async function upload(dest, local, entries = []) {
         "Already exists: " + parts[0] + ". Rename it before uploading.",
       );
   }
+  const batch = queue.filter((q) => q.file);
+  const total = batch.reduce((sum, q) => sum + q.file.size, 0);
+  const start = performance.now();
+  let completed = 0,
+    index = 0;
+  $("#transfer").hidden = !batch.length;
+  $("#transfer progress").max = Math.max(1, total);
   const created = new Set();
   for (const { parts, file } of queue) {
     let path = dest;
@@ -650,7 +792,29 @@ async function upload(dest, local, entries = []) {
       }
       path = next;
     }
-    if (file) await send(path + valid(file.name), file);
+    if (file) {
+      index++;
+      function progress(sent) {
+        const done = completed + sent;
+        const speed = done / Math.max(0.1, (performance.now() - start) / 1000);
+        $("#transfer progress").value = done;
+        $("#transfer span").textContent =
+          index +
+          "/" +
+          batch.length +
+          " · " +
+          bytes(done) +
+          " / " +
+          bytes(total) +
+          " · " +
+          bytes(speed) +
+          "/s · " +
+          file.name;
+      }
+      progress(0);
+      await send(path + valid(file.name), file, progress);
+      completed += file.size;
+    }
   }
   return "Upload complete";
 }
