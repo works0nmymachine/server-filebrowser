@@ -83,7 +83,7 @@ if __name__ == "__main__":
         (source / "nested/a #1.txt").write_bytes(b"transfer check")
         (root / "transfers").mkdir()
         (root / "state").mkdir()
-        for name in ("Dockerfile", ".dockerignore", "start.sh", "compose.yaml"):
+        for name in ("Dockerfile", ".dockerignore", "start.py", "compose.yaml"):
             shutil.copy(name, root)
         shutil.copytree("ui", root / "ui")
         env = dict(os.environ, PUID=str(os.getuid()), PGID=str(os.getgid()),

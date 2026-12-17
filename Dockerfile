@@ -4,6 +4,6 @@ WORKDIR /usr/lib/python3.14/site-packages/copyparty/web
 COPY --from=upstream /usr/lib/python3.14/site-packages/copyparty/web/browser.html classic.html
 COPY --chmod=644 ui/index.html browser.html
 COPY --chmod=644 ui/explorer.css ui/explorer.js ./
-COPY --chmod=644 start.sh /start.sh
+COPY --chmod=644 start.py /start.py
 WORKDIR /cfg
-ENTRYPOINT ["/bin/ash","/start.sh"]
+ENTRYPOINT ["/usr/bin/python3","-I","/start.py"]
