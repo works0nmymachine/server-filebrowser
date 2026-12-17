@@ -1,0 +1,706 @@
+"use strict";
+const $ = (s) => document.querySelector(s);
+const el = (tag, text, cls) => {
+  const node = document.createElement(tag);
+  node.className = cls || "";
+  node.textContent = text || "";
+  return node;
+};
+const paths = {
+  back: "M20 12H4m7-7-7 7 7 7",
+  up: "M12 21V3m-7 7 7-7 7 7",
+  refresh: "M20 10a8 8 0 1 0-2 8M20 4v6h-6",
+  next: "m9 6 6 6-6 6",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6",
+  new: "M10 19H3V5h7l2 3h9v4m-5 1v9m-4.5-4.5h9",
+  upload: "M12 16V3m-5 5 5-5 5 5M3 15v5h18v-5",
+  folder: "M3 19V5h7l2 3h9v11zM12 17v-6m-3 3 3-3 3 3",
+  download: "M12 3v13m-5-5 5 5 5-5M3 16v4h18v-4",
+  cut: "M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0m0 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 8l12 12M8 16 20 4",
+  paste: "M8 5H5v16h14V5h-3M8 3h8v4H8z",
+  rename: "M4 5h16v14H4zM10 2h4m-2 0v20m-2 0h4",
+  delete: "M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15m-9 4v7m4-7v7",
+  list: "M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13",
+  grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  drive: "M2 14l3-9h14l3 9v5H2zm0 0h20m-4 2.5h1",
+  open: "M3 18V5h7l2 3h8v3M3 19l3-8h16l-3 8z",
+};
+function svg(content, box = 24) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  node.setAttribute("viewBox", "0 0 " + box + " " + box);
+  node.setAttribute("aria-hidden", "true");
+  node.innerHTML = content; // only built-in geometry and palette constants
+  return node;
+}
+function icon(id) {
+  return svg(
+    '<path stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="' +
+      paths[id] +
+      '"/>',
+  );
+}
+const types = {
+  pdf: ["PDF document", "#d94545", "PDF"],
+  docx: ["Word document", "#236bc9", "W"],
+  xlsx: ["Excel worksheet", "#16875a", "X"],
+  zip: ["ZIP archive", "#99703a", "ZIP"],
+  png: ["PNG image", "#128eaa", "IMG"],
+  jpg: ["JPEG image", "#128eaa", "IMG"],
+  mp4: ["MP4 video", "#8454cc", "▶"],
+  mp3: ["MP3 audio", "#cc4277", "♫"],
+  pptx: ["Presentation", "#d66530", "P"],
+  txt: ["Text document", "#537da4", "TXT"],
+};
+function art(item = {}) {
+  if (!item.name || item.dir)
+    return svg(
+      '<path fill="#db900f" d="M3 51V13Q3 9 7 9h17l6 6h26q5 0 5 5v31Z"/><rect x="7" y="18" width="50" height="27" rx="3" fill="#fff5df"/><path fill="#ffcc43" d="M2 27q0-4 4-4h22l5-4h25q4 0 4 4l-2 28q0 4-4 4H8q-4 0-4-4Z"/><path fill="#ffb828" d="M4 52 61 29l-1 22q0 4-4 4H8q-4 0-4-3"/>',
+      64,
+    );
+  const [, color, tag] = item.kind;
+  return svg(
+    '<path d="M12 4h27l13 13v42H12Z" fill="#fafcff" stroke="#99adbf" stroke-width="2"/><path d="M39 4v14h13" fill="#c6d7e8"/><path stroke="#b3c6d8" stroke-width="3" d="M20 23h23M20 30h23"/><rect x="6" y="34" width="40" height="23" rx="4" fill="' +
+      color +
+      '"/><text x="26" y="51" fill="white" text-anchor="middle" font-family="Arial" font-weight="bold" font-size="' +
+      (tag.length > 1 ? 14 : 18) +
+      '">' +
+      tag +
+      "</text>",
+    64,
+  );
+}
+const files = $("#files"),
+  menu = $("#menu"),
+  dialog = $("dialog"),
+  search = $("#search");
+const encode = encodeURIComponent;
+const parent = (p) => p.slice(0, p.lastIndexOf("/", p.length - 2) + 1);
+let cwd = "/",
+  items = [],
+  visible = [],
+  selected = [],
+  clipboard = [],
+  drag = [],
+  anchor,
+  busy = false;
+let sortKey = "name",
+  descending = false,
+  grid = localStorage.view === "grid",
+  generation = 0;
+const collator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+function message(s, error = false) {
+  $("#status").textContent = s;
+  $("#status").classList.toggle("error", error);
+  $("#status").title = s;
+}
+async function request(url, options) {
+  const r = await fetch(url, options);
+  if (!r.ok)
+    throw Error(
+      r.status === 409
+        ? "Name already in use"
+        : r.status + " — " + decodeURIComponent(url.split("?")[0]),
+    );
+  return r;
+}
+async function listing(path) {
+  const data = await (await request(path + "?ls")).json();
+  if (!data.perms.includes("read"))
+    throw Error("Access denied. Sign in or refresh.");
+  function parse(f, dir) {
+    const name = decodeURIComponent(f.href.split("?")[0].replace(/\/$/, ""));
+    const ext = name.split(".").pop().toLowerCase();
+    const kind = dir
+      ? ["File folder"]
+      : Object.hasOwn(types, ext)
+        ? types[ext]
+        : ["File", "#5b7aa1", "•"];
+    return {
+      name,
+      dir,
+      path: path + encode(name),
+      kind,
+      type: kind[0],
+      size: f.sz,
+      date: f.ts,
+    };
+  }
+  return {
+    entries: [
+      ...data.dirs.map((f) => parse(f, true)),
+      ...data.files.map((f) => parse(f, false)),
+    ],
+    info: data.srvinf,
+  };
+}
+function route(path) {
+  if (path !== cwd) history.pushState({ folder: true }, "", path);
+  load();
+}
+async function load() {
+  const id = ++generation,
+    path = location.pathname.replace(/\/?$/, "/");
+  try {
+    const levels = ["/"];
+    for (const part of path.split("/").filter(Boolean))
+      levels.push(levels.at(-1) + part + "/");
+    const results = await Promise.all(levels.map(listing));
+    if (id !== generation) return;
+    if (path !== cwd) search.value = "";
+    cwd = path;
+    selected = [];
+    anchor = null;
+    items = results.at(-1).entries;
+    const tree = $("#tree"),
+      bar = $("#path");
+    bar.replaceChildren();
+    tree.replaceChildren();
+    function link(dest, name, root = false) {
+      const b = el("button");
+      b.append(root ? icon("drive") : art(), el("span", name));
+      b.title = name;
+      b.onclick = () => route(dest);
+      target(b, dest);
+      return b;
+    }
+    const home = link("/", "Transfers", true);
+    home.classList.toggle("active", cwd === "/");
+    tree.append(home, el("small", "Folders"));
+    function branch(i) {
+      for (const f of results[i].entries
+        .filter((x) => x.dir)
+        .sort(compareName)) {
+        const dest = f.path + "/",
+          b = link(dest, f.name);
+        b.style.paddingLeft = 12 + Math.min(i, 5) * 14 + "px";
+        b.classList.toggle("active", dest === cwd);
+        tree.append(b);
+        if (dest === levels[i + 1]) branch(i + 1);
+      }
+    }
+    branch(0);
+    levels.forEach((dest, i) => {
+      const name = i ? decodeURIComponent(dest.split("/").at(-2)) : "Transfers";
+      if (i) bar.append(icon("next"));
+      const b = link(dest, name, !i);
+      if (i) b.firstChild.remove();
+      bar.append(b);
+      search.placeholder = "Search " + name;
+      document.title = name + " – Matrix Transfer";
+    });
+    bar.scrollLeft = bar.scrollWidth;
+    $("#disk").replaceChildren(
+      icon("drive"),
+      (results[0].info || "")
+        .replace(/<[^>]+>/g, "")
+        .split("//")
+        .at(-1)
+        .trim(),
+    );
+    $("#network").textContent = "Connected";
+    $("#network").className = "online ok";
+    render();
+  } catch (e) {
+    if (id !== generation) return;
+    $("#network").textContent = "Unavailable";
+    $("#network").className = "online";
+    message(e.message, true);
+    if (path !== cwd) history.replaceState(null, "", cwd);
+  }
+}
+function compareName(a, b) {
+  return collator.compare(a.name, b.name);
+}
+function bytes(n) {
+  const k = Math.min(4, Math.floor(Math.log(Math.max(1, n)) / Math.log(1024)));
+  return (
+    Number((n / 1024 ** k).toFixed(1)) + " " + ["B", "KB", "MB", "GB", "TB"][k]
+  );
+}
+function render() {
+  document.body.classList.toggle("grid", grid);
+  const cols = $("#columns");
+  cols.replaceChildren();
+  for (const [key, title] of Object.entries({
+    name: "Name",
+    date: "Date modified",
+    type: "Type",
+    size: "Size",
+  })) {
+    const b = el(
+      "button",
+      title + (key === sortKey ? (descending ? "   ↓" : "   ↑") : ""),
+    );
+    b.onclick = () => {
+      descending = key === sortKey && !descending;
+      sortKey = key;
+      render();
+    };
+    cols.append(b);
+  }
+  visible = items
+    .filter((f) => f.name.toLowerCase().includes(search.value.toLowerCase()))
+    .sort((a, b) => {
+      const x = a[sortKey],
+        y = b[sortKey];
+      return (
+        b.dir - a.dir ||
+        (descending ? -1 : 1) *
+          ((typeof x === "number" ? x - y : collator.compare(x, y)) ||
+            compareName(a, b))
+      );
+    });
+  files.replaceChildren();
+  for (const f of visible) {
+    const row = el("div", "", "line item"),
+      name = el("div", "", "name");
+    row.title = f.name;
+    name.append(art(f), el("span", f.name));
+    row.append(
+      name,
+      el(
+        "div",
+        new Date(f.date * 1000).toLocaleString(undefined, {
+          dateStyle: "short",
+          timeStyle: "short",
+        }),
+        "date",
+      ),
+      el("div", f.type, "type"),
+      el("div", f.dir ? "" : bytes(f.size), "size"),
+    );
+    row.onclick = (e) => {
+      if (e.shiftKey && visible.includes(anchor)) {
+        const a = visible.indexOf(anchor),
+          b = visible.indexOf(f);
+        selected = visible.slice(Math.min(a, b), Math.max(a, b) + 1);
+      } else {
+        selected =
+          e.ctrlKey || e.metaKey
+            ? selected.includes(f)
+              ? selected.filter((x) => x !== f)
+              : selected.concat(f)
+            : [f];
+        anchor = f;
+      }
+      update();
+    };
+    row.ondblclick = () => openItem(f);
+    row.oncontextmenu = (e) => {
+      e.preventDefault();
+      if (!selected.includes(f)) selected = [f];
+      update();
+      popup(e.clientX, e.clientY, [
+        "open",
+        "download",
+        "cut",
+        "paste",
+        "rename",
+        "delete",
+      ]);
+    };
+    row.draggable = true;
+    row.ondragstart = (e) => {
+      if (!selected.includes(f)) selected = [f];
+      update();
+      drag = selected.slice();
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", f.name);
+    };
+    if (f.dir) target(row, f.path + "/");
+    files.append(row);
+  }
+  if (!visible.length) {
+    const empty = el(
+      "div",
+      items.length ? "No matching items" : "This folder is empty",
+      "empty",
+    );
+    empty.prepend(art());
+    files.append(empty);
+  }
+  $("#count").textContent =
+    visible.length + (visible.length === 1 ? " item" : " items");
+  update();
+}
+function update() {
+  [...files.querySelectorAll(".item")].forEach((row, i) => {
+    row.classList.toggle("selected", selected.includes(visible[i]));
+    row.classList.toggle(
+      "cut",
+      clipboard.some((f) => f.path === visible[i].path),
+    );
+  });
+  $("#selection").textContent = selected.length
+    ? selected.length + " selected"
+    : "";
+  const disabled = {
+    back: !history.state?.folder,
+    up: cwd === "/",
+    rename: selected.length !== 1,
+    delete: !selected.length,
+    cut: !selected.length,
+    download: !selected.length,
+    paste: !clipboard.length,
+  };
+  for (const b of document.querySelectorAll("[data-act]")) {
+    const a = b.dataset.act;
+    b.disabled = !!disabled[a] || busy;
+    b.classList.toggle("active", a === "grid" ? grid : a === "list" && !grid);
+  }
+}
+function promptUser(title, description, ok, value) {
+  const field = $("dialog input"),
+    submit = $("dialog .primary");
+  $("h2").textContent = title;
+  $("dialog p").textContent = description;
+  field.hidden = field.disabled = value === undefined;
+  field.value = value || "";
+  submit.textContent = ok;
+  submit.classList.toggle("danger", ok === "Delete");
+  return new Promise((resolve) => {
+    dialog.onclose = () => resolve(null);
+    $("dialog form").onsubmit = (e) => {
+      e.preventDefault();
+      resolve(field.disabled ? true : field.value);
+      dialog.close();
+    };
+    $("dialog button").onclick = () => dialog.close();
+    dialog.showModal();
+    if (!field.disabled) {
+      field.focus();
+      field.select();
+    }
+  });
+}
+function valid(name) {
+  if (!name.trim() || name.startsWith(".") || /[\\/]/.test(name))
+    throw Error("Use a visible name without slashes.");
+  return encode(name);
+}
+async function run(fn) {
+  if (busy) return;
+  busy = true;
+  update();
+  message("Working…");
+  try {
+    const result = await fn();
+    message(result || "");
+  } catch (e) {
+    message(e.message, true);
+  } finally {
+    busy = false;
+    await load();
+    update();
+  }
+}
+async function mkdir(path, name) {
+  valid(name);
+  const body = new FormData();
+  body.append("act", "mkdir");
+  body.append("name", name);
+  await request(path, { method: "POST", body });
+}
+async function move(group, dest, rename) {
+  const names = new Set((await listing(dest)).entries.map((x) => x.name));
+  for (const f of group) {
+    const name = rename || f.name;
+    if (dest.startsWith(f.path + "/"))
+      throw Error("Cannot move a folder inside itself.");
+    if (names.has(name)) throw Error("Already exists: " + name);
+    valid(name);
+  }
+  for (const f of group) {
+    await request(
+      f.path + "?move=" + encode(decodeURIComponent(dest) + (rename || f.name)),
+      { method: "POST" },
+    );
+    clipboard = clipboard.filter((x) => x.path !== f.path);
+  }
+  return rename ? "Renamed" : "Moved " + group.length + " item(s)";
+}
+function download(f) {
+  const a = el("a");
+  a.href = f.path + (f.dir ? "/?zip" : "?dl");
+  a.download = f.name + (f.dir ? ".zip" : "");
+  a.click();
+}
+function openItem(f) {
+  if (f.dir) route(f.path + "/");
+  else download(f);
+}
+const actions = {
+  back: () => history.back(),
+  up: () => route(parent(cwd)),
+  refresh: () => {
+    message("");
+    load();
+  },
+  upload: (b) => {
+    const r = b.getBoundingClientRect();
+    popup(r.left, r.bottom + 4, ["picker", "folder"]);
+  },
+  picker: () => $("#picker").click(),
+  folder: () => $("#folder").click(),
+  open: () => openItem(selected[0]),
+  download: () => selected.forEach(download),
+  grid: () => setView(true),
+  list: () => setView(false),
+  cut: () => {
+    clipboard = selected.slice();
+    update();
+    message("Open a folder and choose Paste");
+  },
+  paste: () => run(() => move(clipboard.slice(), cwd)),
+  new: async () => {
+    const dest = cwd,
+      name = await promptUser(
+        "New folder",
+        "Folder name",
+        "Create",
+        "New folder",
+      );
+    if (name) run(() => mkdir(dest, name));
+  },
+  rename: async () => {
+    const f = selected[0],
+      dest = cwd,
+      name = await promptUser("Rename", "Enter a new name", "Rename", f.name);
+    if (name && name !== f.name) run(() => move([f], dest, name));
+  },
+  delete: async () => {
+    const group = selected.slice(),
+      label =
+        group.length === 1
+          ? "“" + group[0].name + "”"
+          : group.length + " items";
+    const note = group.some((f) => f.dir)
+      ? " All files and subfolders inside will also be deleted."
+      : "";
+    if (
+      await promptUser(
+        "Delete permanently?",
+        "Delete " + label + "?" + note + " This cannot be undone.",
+        "Delete",
+      )
+    ) {
+      run(async () => {
+        for (const f of group)
+          await request(f.path + "?delete", { method: "POST" });
+        clipboard = [];
+        return "Deleted " + label;
+      });
+    }
+  },
+};
+function setView(value) {
+  grid = value;
+  localStorage.view = value ? "grid" : "list";
+  render();
+}
+function popup(x, y, keys) {
+  menu.replaceChildren();
+  for (const a of keys) {
+    const label =
+      { picker: "Upload files", folder: "Upload folder", open: "Open" }[a] ||
+      $('[data-act="' + a + '"]').textContent;
+    const b = el("button", label);
+    b.prepend(icon(a === "picker" ? "upload" : a));
+    b.disabled = busy || $('[data-act="' + a + '"]')?.disabled;
+    const into =
+      a === "paste" &&
+      keys.includes("open") &&
+      selected.length === 1 &&
+      selected[0].dir;
+    if (into) b.lastChild.textContent = "Paste into folder";
+    b.onclick = () => {
+      menu.hidden = true;
+      if (into) run(() => move(clipboard.slice(), selected[0].path + "/"));
+      else actions[a](b);
+    };
+    menu.append(b);
+  }
+  menu.hidden = false;
+  menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 6) + "px";
+  menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 6) + "px";
+}
+for (const b of document.querySelectorAll("[data-act]")) {
+  const a = b.dataset.act;
+  b.title = b.title || b.textContent;
+  b.prepend(icon(a));
+  b.onclick = () => actions[a](b);
+}
+document.onpointerdown = (e) => {
+  if (!menu.contains(e.target)) menu.hidden = true;
+};
+document.onkeydown = (e) => {
+  if (dialog.open || e.target.tagName === "INPUT") return;
+  const key = e.key.toLowerCase(),
+    ctrl = e.ctrlKey || e.metaKey;
+  if (key === "escape") {
+    menu.hidden = true;
+    clipboard = [];
+    selected = [];
+    update();
+    message("");
+    return;
+  }
+  if (ctrl && key === "a") {
+    e.preventDefault();
+    selected = visible.slice();
+    update();
+    return;
+  }
+  const a = ctrl
+    ? { x: "cut", v: "paste" }[key]
+    : { delete: "delete", f2: "rename", backspace: "up" }[key];
+  if (a) {
+    e.preventDefault();
+    $('[data-act="' + a + '"]').click();
+  }
+  if (key === "enter" && selected.length === 1 && e.target.tagName !== "BUTTON")
+    openItem(selected[0]);
+};
+files.onclick = (e) => {
+  if (!e.target.closest(".item")) {
+    selected = [];
+    update();
+  }
+};
+files.oncontextmenu = (e) => {
+  if (!e.target.closest(".item")) {
+    e.preventDefault();
+    popup(e.clientX, e.clientY, ["new", "picker", "folder", "paste"]);
+  }
+};
+search.oninput = () => {
+  selected = [];
+  render();
+};
+$("#searchBox").prepend(icon("search"));
+$("#drop").prepend(icon("upload"));
+$("#logo").append(art());
+window.onpopstate = load;
+
+// Read all batches. Chromium yields at most 100 entries per read.
+async function walk(entry, prefix, queue) {
+  if (entry.isFile) {
+    const file = await new Promise((ok, no) => entry.file(ok, no));
+    queue.push({ parts: [...prefix, file.name], file });
+    return;
+  }
+  const parts = [...prefix, entry.name];
+  queue.push({ parts });
+  const reader = entry.createReader();
+  while (true) {
+    const batch = await new Promise((ok, no) => reader.readEntries(ok, no));
+    if (!batch.length) return;
+    for (const child of batch) await walk(child, parts, queue);
+  }
+}
+function send(path, file) {
+  return new Promise((ok, no) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", path + "?j");
+    x.upload.onprogress = (e) =>
+      message(
+        file.name +
+          " · " +
+          Math.round((e.loaded * 100) / Math.max(1, file.size)) +
+          "%",
+      );
+    x.onerror = () => no(Error("Connection lost during " + file.name));
+    x.onload = () =>
+      x.status >= 200 && x.status < 300
+        ? ok()
+        : no(Error("Upload failed: " + file.name + " (" + x.status + ")"));
+    x.send(file);
+  });
+}
+async function upload(dest, local, entries = []) {
+  const queue = [];
+  if (entries.length) {
+    for (const entry of entries) await walk(entry, [], queue);
+  } else
+    for (const file of local)
+      queue.push({
+        parts: (file.webkitRelativePath || file.name).split("/"),
+        file,
+      });
+  if (!queue.length) throw Error("No files found. Try Upload folder.");
+  const existing = new Set((await listing(dest)).entries.map((f) => f.name));
+  for (const { parts } of queue) {
+    parts.forEach(valid);
+    if (existing.has(parts[0]))
+      throw Error(
+        "Already exists: " + parts[0] + ". Rename it before uploading.",
+      );
+  }
+  const created = new Set();
+  for (const { parts, file } of queue) {
+    let path = dest;
+    for (const name of parts.slice(0, file ? -1 : undefined)) {
+      const next = path + valid(name) + "/";
+      if (!created.has(next)) {
+        await mkdir(path, name);
+        created.add(next);
+      }
+      path = next;
+    }
+    if (file) await send(path + valid(file.name), file);
+  }
+  return "Upload complete";
+}
+for (const input of [$("#picker"), $("#folder")]) {
+  input.onchange = () => {
+    const local = Array.from(input.files);
+    input.value = "";
+    if (local.length) run(() => upload(cwd, local));
+  };
+}
+function clearDrop() {
+  document.querySelectorAll(".over").forEach((n) => n.classList.remove("over"));
+}
+function target(node, path) {
+  node.ondragover = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    clearDrop();
+    node.classList.add("over");
+    e.dataTransfer.dropEffect = drag.length ? "move" : "copy";
+  };
+  node.ondragleave = (e) => {
+    if (!node.contains(e.relatedTarget)) node.classList.remove("over");
+  };
+  node.ondrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    clearDrop();
+    const dest = path || cwd;
+    if (drag.length) {
+      const group = drag;
+      drag = [];
+      run(() => move(group, dest));
+    } else {
+      const local = Array.from(e.dataTransfer.files);
+      const entries = Array.from(e.dataTransfer.items, (i) =>
+        i.webkitGetAsEntry?.(),
+      ).filter(Boolean);
+      run(() => upload(dest, local, entries));
+    }
+  };
+}
+target($("section"));
+document.ondragend = () => {
+  drag = [];
+  clearDrop();
+};
+document.ondragover = (e) => e.preventDefault();
+document.ondrop = (e) => {
+  e.preventDefault();
+  clearDrop();
+};
+load();
