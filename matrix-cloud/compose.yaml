@@ -1,0 +1,36 @@
+services:
+  matrix-cloud:
+    build: .
+    container_name: matrix-cloud
+    user: "${APP_UID:?Configure APP_UID}:${APP_GID:?Configure APP_GID}"
+    environment:
+      ORIGIN: "https://${LAN_IP:?Configure LAN_IP}:8443"
+      REQUIRE_NOEXEC: "1"
+    ports:
+      - "${LAN_IP}:8443:8443"
+    volumes:
+      - type: bind
+        source: "${DATA_MOUNT:?Configure DATA_MOUNT}"
+        target: /srv
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./state
+        target: /state
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./tls
+        target: /tls
+        read_only: true
+        bind:
+          create_host_path: false
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    pids_limit: 64
+    mem_limit: 512m
+    restart: unless-stopped
