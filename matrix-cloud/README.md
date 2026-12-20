@@ -9,9 +9,9 @@ Een zelfstandige, lokale File Browser met gedeeld kladblok en fotoviewer.
    cd ~/server-filebrowser
    git pull --ff-only
    cd matrix-cloud
-   bash install.sh
+   bash update.sh
    ```
-   De installer leest de datamap en het LAN-adres uit de bestaande Compose-configuratie als die beschikbaar is. Controleer de voorgestelde waarden en bevestig met Enter. De installer maakt een bind mount met noexec,nosuid,nodev en een nieuw beheerdersaccount. Het bestaande datapad, de inhoud, eigenaars en oude container worden niet gewijzigd.
+   De installer leest de datamap en het LAN-adres uit de bestaande Compose-configuratie als die beschikbaar is. Controleer de voorgestelde waarden en bevestig met Enter. De installer maakt een bind mount met noexec,nosuid,nodev en open toegang vanaf het eigen LAN-subnet. Het bestaande datapad, de inhoud, eigenaars en oude container worden niet gewijzigd.
 3. Controleer:
    ```bash
    sudo docker compose ps
@@ -20,7 +20,7 @@ Een zelfstandige, lokale File Browser met gedeeld kladblok en fotoviewer.
    ```
    De app weigert op te starten als noexec, nosuid of nodev binnen de container ontbreekt.
 4. Gebruik het lokale HTTPS-adres dat de installer toont. Het nieuwe zelfondertekende certificaat moet eerst vertrouwd worden. Vergelijk daarvoor de SHA256-vingerafdruk met de uitvoer op je eigen server. Gebruik desgewenst een eigen geldig TLS-certificaat met passend IP-SAN (bestanden tls/cert.pem en tls/key.pem). Gebruik geen publieke port forwarding. Beperk ook toegang op je netwerkrouter of host-firewall tot het bedoelde netwerk. Docker-poortpublicatie kan gewone UFW-regels omzeilen.
-5. Log in als admin met het gekozen wachtwoord. Maak andere accounts via Beheer → Gebruikers. Controleer Beheer → Beveiliging, upload een onschadelijk tekstbestand, bekijk foto's en open NoteApp op twee apparaten.
+5. Open de app rechtstreeks zonder inloggen. Iedereen op het ingestelde subnet kan bestanden lezen, wijzigen en verwijderen en algemene app-instellingen aanpassen. Controleer Beheer → Beveiliging, upload een onschadelijk tekstbestand, bekijk foto's en open NoteApp op twee apparaten.
 6. Als de nieuwe app naar wens werkt en alle bestanden toegankelijk zijn: stop de oude File Browser zodat zijn oude uitvoering en rechten niet langer gebruikt kunnen worden. Voer vanuit matrix-cloud uit:
    ```bash
    cd ..
@@ -31,12 +31,12 @@ Een zelfstandige, lokale File Browser met gedeeld kladblok en fotoviewer.
 ## Bediening
 - Bestanden / Bewerken / Weergave zijn gegroepeerde dropdowns. Mobiel toont één menu. De drie puntjes naast een bestand openen de acties.
 - Upload één of meerdere bestanden, maak mappen, upload een nieuwe map inclusief bestanden, hernoem, verplaats, kopieer bestanden, verwijder bestanden of lege mappen, download. Bestaande bestanden worden nooit overschreven via upload of kopiëren.
-- NoteApp toont één gedeelde platte tekst voor alle accounts, met automatische opslag, synchronisatie elke twee seconden, laatst bevestigde lokale kopie en tien versies. Bij gelijktijdige wijzigingen wordt een versieconflict getoond. De tekst staat in de aparte SQLite database en is als notepad.txt te downloaden. Bij offline gebruik blijft een geopende editor beschikbaar, maar sluit het tabblad niet met niet-opgeslagen tekst.
+- NoteApp toont één gedeelde platte tekst voor alle apparaten, met automatische opslag, synchronisatie elke twee seconden, laatst bevestigde lokale kopie en tien versies. Bij gelijktijdige wijzigingen wordt een versieconflict getoond. De tekst staat in de aparte SQLite database en is als notepad.txt te downloaden. Bij offline gebruik blijft een geopende editor beschikbaar, maar sluit het tabblad niet met niet-opgeslagen tekst.
 - Preview voor JPEG/PNG/WebP/GIF. Swipe bij normale zoom naar vorige/volgende, pinch of dubbel tik om te zoomen, bij zoom slepen. Miniaturen, muiswielzoom, pijltjestoetsen, Escape en volledig scherm. Andere bestandstypen, inclusief SVG/HTML/scripts, worden alleen als download aangeboden.
-- Beheer bevat opslag- en fotovoorkeuren, de uploadlimiet, gebruikers (lezen, bewerken, beheren) en de zichtbare uitvoeringstatus. Alle accounts delen dezelfde opslag. De administrator kan de uitvoeringstatus niet wijzigen vanuit de webinterface.
+- Beheer bevat opslag- en fotovoorkeuren, de uploadlimiet, en de zichtbare uitvoeringstatus. Alle apparaten op het lokale subnet delen dezelfde opslag. Een bezoeker kan de uitvoeringstatus niet wijzigen vanuit de webinterface.
 
 ## Beveiliging en grenzen
-- Non-root, alle Linux capabilities verwijderd, geen privilege-escalatie, read-only root filesystem, geen Docker socket, beperkte writable volumes, HTTPS en sessiecookies.
+- Non-root, alle Linux capabilities verwijderd, geen privilege-escalatie, read-only root filesystem, geen Docker socket, beperkte writable volumes, HTTPS, binding op het lokale LAN-IP, controle van het werkelijke bron-IP (geen proxyheaders) en controle van de herkomst van muterende browserrequests.
 - Seccomp met TSYNC blokkeert execve en execveat in het serverproces vóór requests worden toegelaten. Geen shell, interpreter-API of uploadhooks. Uploads hebben modus 0600. De Linux mount blokkeert direct uitvoeren en setuid/device nodes.
 - Bestandsnamen worden per padcomponent gecontroleerd. De server volgt geen symlinks, accepteert geen hardlinked bestanden of speciale bestandsobjecten en gebruikt atomische tijdelijke bestanden zonder overschrijven.
 - Een interpreter kan bestanden op een noexec mount nog lezen. Ook kan een andere hostservice via de oorspronkelijke opslaglocatie bestanden lezen of uitvoeren. Houd de opslag daarom gescheiden van alle uitvoerbare code en stop de oude browser na verificatie. Geen absolute garantie tegen alle nog onbekende kwetsbaarheden.
@@ -46,7 +46,7 @@ Een zelfstandige, lokale File Browser met gedeeld kladblok en fotoviewer.
 - Gebruik een aparte backup voor state/matrix.db (stop de nieuwe app tijdelijk bij een gewone bestandskopie) en voor de originele opslag. Bewaar TLS-privésleutels privé.
 
 ## Testen en onderhoud
-API-tests met tijdelijke opslag in Linux: installeer requirements en httpx, voer als niet-root `python3 test_api.py` uit. Deze test controleert echte exec blokkade, login, upload, collision, file download, afbeeldingsheader, symlinks, paden, gebruikersrechten, verplaatsen, en versieconflicten. JavaScript en Bash kunnen met `node --check static/app.js` en `bash -n install.sh` worden gecontroleerd.
+API-tests met tijdelijke opslag in Linux: installeer requirements en httpx, voer als niet-root `python3 test_api.py` uit. Deze test controleert echte exec blokkade, LAN-toegang, upload, collision, file download, afbeeldingsheader, symlinks, paden, verplaatsen, en versieconflicten. JavaScript en Bash kunnen met `node --check static/app.js` en `bash -n install.sh` worden gecontroleerd.
 Docker build en echte mobiele/desktop browseracceptatie moeten op Matrix of een geschikte testmachine worden uitgevoerd. Dit is een eerste versie zonder externe beveiligingsaudit. Beheer regelt app-instellingen, maar host mount, updates en TLS blijven bewust serverbeheer.
 
 ## Updates
@@ -54,6 +54,6 @@ Docker build en echte mobiele/desktop browseracceptatie moeten op Matrix of een 
 cd ~/server-filebrowser
 git pull --ff-only
 cd matrix-cloud
-sudo docker compose up -d --build
+bash update.sh
 ```
 State, certificaten en lokale configuratie vallen buiten Git.

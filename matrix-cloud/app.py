@@ -1,4 +1,4 @@
-import os, stat, contextlib, ctypes, errno, secrets, sqlite3, hashlib, json, time, re, shutil
+import os, stat, contextlib, ctypes, errno, secrets, sqlite3, json, shutil, ipaddress
 from urllib.parse import quote
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
@@ -11,8 +11,16 @@ assert ORIGIN.startswith(('https://','http://127.0.0.1:'))
 HOST=ORIGIN.split('//',1)[1]
 PREFIX='.matrix-part-'
 libc=ctypes.CDLL(None,use_errno=True)
-sessions={}
-failures={}
+LAN=ipaddress.IPv4Network(os.environ['LAN_CIDR'])
+if ORIGIN.startswith('https://'):
+    assert any(LAN.subnet_of(ipaddress.IPv4Network(net)) for net in ('192.168.0.0/16','172.16.0.0/12','10.0.0.0/8'))
+    assert ipaddress.IPv4Address(HOST.rsplit(':',1)[0]) in LAN
+else:
+    assert LAN.subnet_of(ipaddress.IPv4Network('127.0.0.0/8'))
+
+def allowed_client(req):
+    try:return bool(req.client and ipaddress.IPv4Address(req.client.host) in LAN)
+    except ValueError:return False
 
 def require(ok,msg='Ongeldige aanvraag',code=400):
     if not ok: raise HTTPException(code,msg)
@@ -108,15 +116,6 @@ def lockdown():
         check(lib.seccomp_load(ctx))
     finally:lib.seccomp_release(ctx)
 
-def digest(p,s):
-    require(isinstance(p,str) and len(p)<=256)
-    return hashlib.scrypt(p.encode(),salt=s,n=2**17,r=8,p=1,maxmem=200000000)
-def user(n,p,r):
-    require(isinstance(n,str) and re.fullmatch(r'[a-z0-9._-]{1,40}',n) and r in ('admin','edit','read'))
-    require(isinstance(p,str) and 12<=len(p)<=256,'Minimaal 12 tekens')
-    salt=secrets.token_bytes(16)
-    db.execute('INSERT OR REPLACE INTO users VALUES (?,?,?,?)',(n,salt,digest(p,salt),r))
-
 @contextlib.asynccontextmanager
 async def startup(app):
     global db
@@ -131,15 +130,11 @@ async def startup(app):
     lockdown()
     db=sqlite3.connect(STATE+'/matrix.db',isolation_level=None)
     db.executescript("""
-    CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY,salt BLOB,pw BLOB,role TEXT);
     CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT,body TEXT,author TEXT,stamp INTEGER);
     INSERT INTO notes(body,author,stamp) SELECT '', 'Matrix',unixepoch() WHERE NOT EXISTS(SELECT 1 FROM notes);
     CREATE TABLE IF NOT EXISTS prefs(id INTEGER PRIMARY KEY,value TEXT);
     INSERT OR IGNORE INTO prefs VALUES(1,'{"thumbs":true,"preload":true,"grid":false,"note":true,"limit":512,"cache":32}');
     """)
-    if not db.execute('SELECT 1 FROM users').fetchone():
-        with open(STATE+'/initial') as f:user('admin',f.read().strip(),'admin')
-    if os.path.exists(STATE+'/initial'):os.unlink(STATE+'/initial')
     with directory(''):pass
     yield
     db.close()
@@ -147,6 +142,7 @@ app=FastAPI(lifespan=startup,docs_url=None,redoc_url=None,openapi_url=None)
 
 @app.middleware('http')
 async def guard(req,call):
+    if not allowed_client(req):return JSONResponse({'detail':'Alleen lokaal netwerk'},403)
     if req.headers.get('host')!=HOST or (req.method!='GET' and (req.headers.get('origin')!=ORIGIN or req.headers.get('x-matrix')!='1')):
         return JSONResponse({'detail':'Ongeldige herkomst'},403)
     try:r=await call(req)
@@ -160,12 +156,8 @@ async def home():return FileResponse('static/index.html')
 async def static(name:str):
     require(name in ('app.js','style.css'));return FileResponse('static/'+name)
 def identity(req,write=False,admin=False):
-    key=req.cookies.get('matrix')
-    n,r,expiry=sessions.get(key,('','',0))
-    require(expiry>time.time(),'Log opnieuw in',401)
-    require(not write or r!='read','Alleen lezen',403)
-    require(not admin or r=='admin','Geen beheerrechten',403)
-    return n,r
+    require(allowed_client(req),'Alleen lokaal netwerk',403)
+    return 'Lokaal netwerk','admin'
 def prefs():return json.loads(db.execute('SELECT value FROM prefs').fetchone()[0])
 def note():
     i,b,a,s=db.execute('SELECT * FROM notes ORDER BY id DESC LIMIT 1').fetchone()
@@ -177,23 +169,8 @@ async def api(action:str,req:Request):
     async for chunk in req.stream():
         raw.extend(chunk);require(len(raw)<=512000,'Te veel tekst')
     d=json.loads(raw);require(type(d)==dict)
-    if action=='login':
-        now=time.time();ip=req.client.host
-        attempts=failures[ip]=[t for t in failures.get(ip,[]) if t>now-60]
-        require(len(attempts)<8,'Wacht een minuut',429);attempts.append(now)
-        n=d['name'];row=db.execute('SELECT salt,pw,role FROM users WHERE name=?',(n,)).fetchone()
-        s,p,r=row or (bytes(16),b'','')
-        require(secrets.compare_digest(digest(d['password'],s),p),'Naam of wachtwoord onjuist',401)
-        failures.pop(ip,None)
-        for k in list(sessions):
-            if sessions[k][2]<=now:sessions.pop(k)
-        token=secrets.token_urlsafe(32);sessions[token]=(n,r,now+43200)
-        res=JSONResponse(True);res.set_cookie('matrix',token,httponly=True,secure=ORIGIN.startswith('https'),samesite='strict',max_age=43200)
-        return res
     n,r=identity(req)
-    if action=='logout':
-        sessions.pop(req.cookies.get('matrix'),None);res=JSONResponse(True);res.delete_cookie('matrix');return res
-    if action=='me':return dict(name=n,role=r,prefs=prefs())
+    if action=='me':return dict(name=n,role=r,prefs=prefs(),open=True)
     if action=='list':return listing(d['path'])
     if action=='change':identity(req,write=True);change(d);return True
     if action=='note':
@@ -209,16 +186,7 @@ async def api(action:str,req:Request):
     identity(req,admin=True)
     if action=='admin':
         disk=shutil.disk_usage(ROOT)
-        return dict(users=db.execute('SELECT name,role FROM users ORDER BY name').fetchall(),free=disk.free,total=disk.total,locked=True,noexec=bool(os.statvfs(ROOT).f_flag & os.ST_NOEXEC),prefs=prefs())
-    if action=='user':
-        target=d['name'];require(target!=n or (d['role']=='admin' and d.get('password')),'Eigen beheerder behouden')
-        if d['role']=='remove':db.execute('DELETE FROM users WHERE name=?',(target,))
-        elif d.get('password'):user(target,d['password'],d['role'])
-        else:
-            require(d['role'] in ('read','edit','admin'));require(db.execute('UPDATE users SET role=? WHERE name=?',(d['role'],target)).rowcount,'Vul een wachtwoord in')
-        for k in list(sessions):
-            if sessions[k][0]==target:sessions.pop(k)
-        return True
+        return dict(lan=str(LAN),free=disk.free,total=disk.total,locked=True,noexec=bool(os.statvfs(ROOT).f_flag & os.ST_NOEXEC),prefs=prefs())
     if action=='prefs':
         require(set(d)==set(prefs()) and all(type(d[k])==bool for k in ('thumbs','preload','grid','note')))
         require(type(d['limit'])==int and 1<=d['limit']<=10240 and type(d['cache'])==int and 0<=d['cache']<=256)

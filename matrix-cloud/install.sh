@@ -37,22 +37,27 @@ import ipaddress,sys
 ip=ipaddress.IPv4Address(sys.argv[1])
 assert any(ip in ipaddress.IPv4Network(net) for net in ("192.168.0.0/16","172.16.0.0/12","10.0.0.0/8"))
 PY
-ip -4 addr show | grep -F "inet $LAN_IP/" >/dev/null || { echo "Dit IP is niet toegewezen aan de server."; exit 1; }
+CIDR=$(ip -o -4 addr show | awk -v ip="$LAN_IP" 'split($4,a,"/") && a[1]==ip {print $4; exit}')
+LAN_CIDR=$(python3 - "$CIDR" <<'PYLAN'
+import ipaddress,sys
+if not sys.argv[1]:sys.exit("Dit IP is niet toegewezen aan de server.")
+i=ipaddress.IPv4Interface(sys.argv[1])
+assert any(i.network.subnet_of(ipaddress.IPv4Network(net)) for net in ("192.168.0.0/16","172.16.0.0/12","10.0.0.0/8"))
+print(i.network)
+PYLAN
+)
 DATA_MOUNT=/srv/matrix-cloud-data
 UNIT=$(systemd-escape --path --suffix=mount "$DATA_MOUNT")
 if [[ -e "$DATA_MOUNT" || -e "/etc/systemd/system/$UNIT" ]]; then echo "Mount bestaat al. Controleer handmatig."; exit 1; fi
 echo "Bron: $SOURCE"
 echo "Bind mount: $DATA_MOUNT (noexec,nosuid,nodev)"
 echo "HTTPS: https://$LAN_IP:8443"
+echo "Open toegang zonder login voor $LAN_CIDR. Iedereen daar kan data wijzigen en wissen."
 echo "De oude File Browser wordt niet aangepast of gestopt."
 read -rp "Doorgaan? [ja/N] " answer
 [[ "$answer" == ja ]] || exit 1
 umask 077
 mkdir state tls
-read -rsp "Kies admin-wachtwoord (minimaal 12 tekens): " PW; echo
-[[ ${#PW} -ge 12 && ${#PW} -le 256 ]] || { rmdir state tls; echo "Ongeldige lengte"; exit 1; }
-printf '%s\n' "$PW" > state/initial
-unset PW
 openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 365 -subj "/CN=Matrix Cloud" -addext "subjectAltName=IP:$LAN_IP" -keyout tls/key.pem -out tls/cert.pem
 sudo mkdir "$DATA_MOUNT"
 printf '[Unit]\nDescription=Matrix Cloud data\nBefore=docker.service\n[Mount]\nWhat=%s\nWhere=%s\nType=none\nOptions=bind,noexec,nosuid,nodev\n[Install]\nWantedBy=local-fs.target\n' "$SOURCE" "$DATA_MOUNT" | sudo tee "/etc/systemd/system/$UNIT" >/dev/null
@@ -62,9 +67,9 @@ opts=$(findmnt -rn -o OPTIONS --mountpoint "$DATA_MOUNT")
 for flag in noexec nosuid nodev; do
   [[ ",$opts," == *",$flag,"* ]] || { echo "Mount vereist $flag. Container niet gestart."; exit 1; }
 done
-printf 'APP_UID=%s\nAPP_GID=%s\nLAN_IP=%s\nDATA_MOUNT=%s\n' "$(id -u)" "$(id -g)" "$LAN_IP" "$DATA_MOUNT" > .env
+printf 'APP_UID=%s\nAPP_GID=%s\nLAN_IP=%s\nLAN_CIDR=%s\nDATA_MOUNT=%s\n' "$(id -u)" "$(id -g)" "$LAN_IP" "$LAN_CIDR" "$DATA_MOUNT" > .env
 sudo docker compose up -d --build
 echo "Controleer: sudo docker compose logs --tail=80"
 echo "Vertrouw voor toegang eerst het eigen certificaat tls/cert.pem op je apparaat (controleer fingerprint)."
 openssl x509 -in tls/cert.pem -noout -fingerprint -sha256
-echo "Open https://$LAN_IP:8443, account admin."
+echo "Open https://$LAN_IP:8443. Geen login nodig."

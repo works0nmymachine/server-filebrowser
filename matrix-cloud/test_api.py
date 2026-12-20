@@ -2,16 +2,17 @@ import os,sys,subprocess,tempfile,time,socket
 from pathlib import Path
 import httpx
 # Harmless verification of the process-level execution filter.
-r=subprocess.run([sys.executable,'-c',"import app,os;app.lockdown();\ntry: os.execv('/bin/true',['true'])\nexcept PermissionError: print('exec blocked');raise SystemExit(42)"],env=dict(os.environ,ORIGIN='http://127.0.0.1:8123'))
+r=subprocess.run([sys.executable,'-c',"import app,os;app.lockdown();\ntry: os.execv('/bin/true',['true'])\nexcept PermissionError: print('exec blocked');raise SystemExit(42)"],env=dict(os.environ,ORIGIN='http://127.0.0.1:8123',LAN_CIDR='127.0.0.0/8'))
 assert r.returncode==42
+r=subprocess.run([sys.executable,'-c',"import app;from types import SimpleNamespace as N; assert app.allowed_client(N(client=N(host='192.168.50.25'))); assert not app.allowed_client(N(client=N(host='192.168.51.25'))); assert not app.allowed_client(N(client=N(host='8.8.8.8'))); print('LAN scope passed')"],env=dict(os.environ,ORIGIN='https://192.168.50.24:8443',LAN_CIDR='192.168.50.0/24'))
+assert r.returncode==0
 with tempfile.TemporaryDirectory() as t:
     data,state=Path(t)/'data',Path(t)/'state';data.mkdir();state.mkdir()
-    (state/'initial').write_text('test password only')
     (data/'link').symlink_to(state)
     (data/'photo.png').write_bytes(b'\x89PNG\r\n\x1a\n'+b'test')
     with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     origin=f'http://127.0.0.1:{port}'
-    proc=subprocess.Popen([sys.executable,'-m','uvicorn','app:app','--no-access-log','--port',str(port),'--no-proxy-headers'],env=dict(os.environ,DATA=str(data),STATE=str(state),ORIGIN=origin))
+    proc=subprocess.Popen([sys.executable,'-m','uvicorn','app:app','--no-access-log','--port',str(port),'--no-proxy-headers'],env=dict(os.environ,DATA=str(data),STATE=str(state),ORIGIN=origin,LAN_CIDR='127.0.0.0/8'))
     try:
         for i in range(80):
             try:
@@ -19,8 +20,9 @@ with tempfile.TemporaryDirectory() as t:
             except httpx.HTTPError:time.sleep(.1)
         client=httpx.Client(base_url=origin,headers={'origin':origin,'x-matrix':'1'},trust_env=False)
         def post(action,**kw):return client.post('/api/'+action,json=kw)
-        assert post('list',path='').status_code==401
-        assert post('login',name='admin',password='test password only').is_success
+        assert post('list',path='').is_success
+        assert post('me').json()['open']
+        assert post('login').status_code==404
         assert post('admin').json()['locked']
         assert post('list',path='..').status_code==400
         assert post('list',path='link').status_code==400
@@ -37,11 +39,7 @@ with tempfile.TemporaryDirectory() as t:
         assert post('change',op='move',name='test.exe',version=version,path='',target='docs',new='file.txt').is_success
         assert post('note',body='shared',id=1).is_success
         assert post('note',body='stale',id=1).status_code==409
-        assert post('user',name='guest',role='read',password='test password only').is_success
-        assert post('login',name='guest',password='test password only').is_success
-        assert post('change',op='mkdir',name='no',path='').status_code==403
-        assert post('admin').status_code==403
-        assert post('note',body='no',id=2).status_code==403
+        assert post('user').status_code==404
         assert post('note').json()['body']=='shared'
         print('All API checks passed')
     finally:proc.terminate();proc.wait(timeout=8)

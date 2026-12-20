@@ -9,12 +9,9 @@ on('dismiss',()=>dialog.close())
 window.onunhandledrejection=e=>message(e.reason.message)
 async function api(action,data={},upload=false){
  const r=await fetch(upload?action:'/api/'+action,{method:'POST',headers:{'X-Matrix':'1'},body:upload?data:JSON.stringify(data)})
- if(r.status===401&&action!=='login'){$('shell').hidden=true;$('login').hidden=false;if(dialog.open)dialog.close();$('viewer').hidden=true;me=null}
  if(!r.ok){const j=await r.json().catch(()=>({}));throw Object.assign(Error(j.detail||'Verzoek mislukt'),{status:r.status})}
  return r.json()
 }
-$('login').onsubmit=async e=>{e.preventDefault();await api('login',Object.fromEntries(new FormData(e.target)));location.reload()}
-on('exit',async()=>{if(dirty&&!confirm('Niet opgeslagen tekst achterlaten?'))return;await api('logout');localStorage.removeItem(cacheKey());dirty=false;location.reload()})
 function size(n){let u=0;while(n>=1024&&u<4){n/=1024;u++}return n.toFixed(u?1:0)+' '+['B','KB','MB','GB','TB'][u]}
 const date=n=>new Date(n*1000).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}),join=(p,n)=>p?p+'/'+n:n
 const isPhoto=f=>!f.folder&&/\.(jpe?g|png|gif|webp)$/i.test(f.name)
@@ -72,7 +69,7 @@ on('add',()=>$('picker').click());on('mkdir',()=>create('mkdir'));on('refresh',(
 function navigation(){
  if(!me)return
  const groups={'Bestanden':write?{'↑ Uploaden':()=>$('picker').click(),'Map uploaden':()=>$('folder').click(),'Nieuwe map':()=>create('mkdir'),'Nieuw bestand':()=>create('new'),'Vernieuwen':()=>load()}:{'Vernieuwen':()=>load()},'Bewerken':{'Bestandsacties':()=>actions(selected)},'Weergave':{'Lijst':()=>{grid=false;render()},'Raster':()=>{grid=true;render()},'Sorteren op naam':()=>order('name'),'Op datum':()=>order('modified'),'Op grootte':()=>order('size')}}
- if(me.role==='admin')groups.Beheer=Object.fromEntries(['Overzicht','Gebruikers','Opslag','NoteApp','Fotoweergave','Beveiliging'].map(k=>[k,()=>admin(k)]))
+ if(me.role==='admin')groups.Beheer=Object.fromEntries(['Overzicht','Opslag','NoteApp','Fotoweergave','Beveiliging'].map(k=>[k,()=>admin(k)]))
  $('nav').replaceChildren();$('menu').hidden=true
  for(const k of small.matches?['Menu']:Object.keys(groups)){
  const b=btn(k+' ▾',()=>{
@@ -85,20 +82,8 @@ function navigation(){
 small.onchange=navigation;document.addEventListener('click',e=>{if(!e.target.closest('nav,#menu'))$('menu').hidden=true})
 async function admin(section){
  const d=await api('admin'),p=d.prefs;modal(section)
- if(section==='Overzicht'||section==='Opslag')panel.append(el('p','Mijn cloud · '+size(d.free)+' vrij van '+size(d.total)),el('p',d.users.length+' accounts · uploadlimiet '+p.limit+' MB'))
+ if(section==='Overzicht'||section==='Opslag')panel.append(el('p','Mijn cloud · '+size(d.free)+' vrij van '+size(d.total)),el('p','Open toegang · '+d.lan+' · uploadlimiet '+p.limit+' MB'))
  if(section==='Beveiliging'||section==='Overzicht')panel.append(el('h3','Beveiliging'),el('p','✓ Starten van programma’s geblokkeerd (seccomp)'),el('p','Geen opdrachtregel of uploadhooks'),el('p',d.noexec?'✓ Opslag met noexec':'Let op · opslag zonder noexec. Controleer ook andere diensten op de server.'))
- if(section==='Gebruikers'){
-  const roles={read:'Lezen',edit:'Bewerken',admin:'Beheerder'}
-  function edit(name='',role='read'){
-   let n=el('input'),pass=el('input'),r=el('select');n.placeholder='Gebruikersnaam';n.value=name;n.disabled=!!name;pass.type='password';pass.placeholder=name?'Nieuw wachtwoord (optioneel)':'Minimaal 12 tekens'
-   for(let k in roles)r.add(new Option(roles[k],k));r.value=role
-   async function save(remove){if(remove&&!confirm('Account verwijderen?'))return;await api('user',{name:n.value,role:remove?'remove':r.value,password:pass.value});if(name===me.name)location.reload();else await admin(section)}
-   modal(name||'Nieuw account',el('p','Alle accounts zien dezelfde bestanden en notitie.'),n,el('p'),pass,el('p'),r,btn('Opslaan',()=>save(false)))
-   if(name&&name!==me.name)panel.append(btn('Verwijderen',()=>save(true)))
-  }
-  for(const [name,role] of d.users)panel.append(btn(name+' · '+roles[role],()=>edit(name,role)))
-  panel.append(btn('＋ Nieuw account',()=>edit()))
- }
  const options={Opslag:{limit:'Maximale upload (1–10240 MB)'},NoteApp:{note:'Kladblok standaard open op desktop'},Fotoweergave:{thumbs:'Miniaturen tonen',preload:'Vorige en volgende foto vooraf laden',grid:'Raster als standaard',cache:'Fotocache per tabblad (0–256 MB)'}}[section]
  if(options){
  for(const [k,t] of Object.entries(options)){const l=el('label',t),i=el('input');i.type=typeof p[k]==='boolean'?'checkbox':'number';i.value=p[k];i.checked=!!p[k];i.oninput=()=>p[k]=i.type==='checkbox'?i.checked:Number(i.value);l.prepend(i);panel.append(l)}
@@ -194,7 +179,7 @@ stage.onpointerup=e=>{if(!points.delete(e.pointerId)||points.size||!start)return
  else if(zoom===1){if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy))return show(index+(dx<0?1:-1));if(dy>80)closePhoto()}}
 document.onkeydown=e=>{if(dialog.open)return;if(e.key==='Escape')$('menu').hidden=true;if(viewer.hidden)return;if(e.key==='Escape')closePhoto();if(e.key==='ArrowRight')return show(index+1);if(e.key==='ArrowLeft')return show(index-1)}
 async function boot(){
- try{me=await api('me')}catch(e){$('login').hidden=false;if(e.status!==401)message(e.message);return}
+ try{me=await api('me')}catch(e){message(e.message);return}
  write=me.role!=='read';grid=me.prefs.grid;$('shell').hidden=false;$('note').hidden=small.matches||!me.prefs.note
  for(const k of ['add','mkdir','paste','clear'])$(k).hidden=!write
  navigation();area.readOnly=true
