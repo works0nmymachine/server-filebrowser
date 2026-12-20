@@ -5,6 +5,7 @@ cd "$(dirname "$(realpath "$0")")"
 if [[ ! -f matrix-cloud/.env ]]; then
     bash matrix-cloud/install.sh
 fi
+bash matrix-cloud/ensure-mount.sh
 # Old releases may not have had a subnet in the app configuration yet.
 if ! grep -q '^LAN_CIDR=' matrix-cloud/.env; then
     bash matrix-cloud/update.sh
