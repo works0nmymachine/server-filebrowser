@@ -103,7 +103,7 @@ def change(d):
 
 @contextlib.asynccontextmanager
 async def startup(app):
-    global db
+    global db,execution_controls
     os.umask(0o077)
     assert os.getuid()!=0,'Run as non-root'
     a,b=os.path.realpath(ROOT),os.path.realpath(STATE)
@@ -112,7 +112,7 @@ async def startup(app):
         flags=os.statvfs(ROOT).f_flag
         required=os.ST_NOEXEC | os.ST_NOSUID | os.ST_NODEV
         if flags & required != required:raise RuntimeError('Data mount must have noexec,nosuid,nodev')
-    lockdown()
+    execution_controls=lockdown()
     db=sqlite3.connect(STATE+'/matrix.db',isolation_level=None)
     db.executescript("""
     CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT,body TEXT,author TEXT,stamp INTEGER);
@@ -171,7 +171,7 @@ async def api(action:str,req:Request):
     identity(req,admin=True)
     if action=='admin':
         disk=shutil.disk_usage(ROOT)
-        return dict(lan=str(LAN),free=disk.free,total=disk.total,locked=True,noexec=bool(os.statvfs(ROOT).f_flag & os.ST_NOEXEC),prefs=prefs())
+        return dict(lan=str(LAN),free=disk.free,total=disk.total,locked=execution_controls["seccomp"],controls=execution_controls,noexec=bool(os.statvfs(ROOT).f_flag & os.ST_NOEXEC),prefs=prefs())
     if action=='prefs':
         require(set(d)==set(prefs()) and all(type(d[k])==bool for k in ('thumbs','preload','grid','note')))
         require(type(d['limit'])==int and 1<=d['limit']<=10240 and type(d['cache'])==int and 0<=d['cache']<=256)

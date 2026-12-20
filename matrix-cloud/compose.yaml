@@ -4,7 +4,6 @@ services:
     user: "${APP_UID:?Configure APP_UID}:${APP_GID:?Configure APP_GID}"
     environment:
       ORIGIN: "https://${LAN_IP:?Configure LAN_IP}:8443"
-      REQUIRE_NOEXEC: "1"
       LAN_CIDR: "${LAN_CIDR:?Configure LAN_CIDR}"
     network_mode: host
     entrypoint: ["python","-m","uvicorn","app:app","--host","${LAN_IP}","--port","8443","--no-proxy-headers","--ssl-keyfile","/tls/key.pem","--ssl-certfile","/tls/cert.pem","--limit-concurrency","32"]

@@ -1,36 +1,48 @@
 #!/usr/bin/env bash
-# Verify what the Docker daemon actually mounts, not just the host view.
+# Use the actual data directory already accessible to Docker. Verify inode and
+# the mandatory kernel controls inside Docker before changing configuration.
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
 [[ $EUID -ne 0 && -f .env ]] || { echo "Nieuwe installatieconfiguratie ontbreekt."; exit 1; }
 CURRENT=$(awk -F= '$1=="DATA_MOUNT"{print $2}' .env)
-HOME_MOUNT="$(realpath -e "$HOME")/.matrix-cloud-data"
 SOURCE=$(cd .. && sudo docker compose -f compose.legacy.yaml config --format json | python3 -c 'import json,sys; print(next(v["source"] for v in json.load(sys.stdin)["services"]["transfers"]["volumes"] if v["target"]=="/w"))')
 SOURCE=$(realpath -e "$SOURCE")
+PARENT=$(realpath ..)
+[[ -d "$SOURCE" && "$SOURCE" != / && "$PARENT/" != "$SOURCE/"* && "$SOURCE/" != "$PARENT/state/"* && "$SOURCE/" != "$PARENT/.git/"* && "$SOURCE/" != "$PARENT/matrix-cloud/"* && "$SOURCE" =~ ^/[a-zA-Z0-9._/-]+$ ]] || { echo "Ongeldige bronmap."; exit 1; }
 EXPECTED=$(sudo stat -Lc '%d:%i' "$SOURCE")
 sudo docker compose build matrix-cloud
 probe() {
     local m="$1"
-    MATRIX_MOUNT_OVERRIDE="$m" bash ensure-mount.sh || return 1
     sudo env DATA_MOUNT="$m" docker compose run --rm --no-deps -T --entrypoint python matrix-cloud -c '
 import os,sys
+from security import lockdown
 s=os.stat("/srv")
-expected=sys.argv[1]
-flags=os.statvfs("/srv").f_flag
-required=os.ST_NOEXEC | os.ST_NOSUID | os.ST_NODEV
-assert f"{s.st_dev}:{s.st_ino}"==expected, "Docker sees different directory"
-assert flags & required == required, f"Docker mount flags incomplete: {flags}"
-print("Docker ziet dezelfde data met noexec,nosuid,nodev")
+assert f"{s.st_dev}:{s.st_ino}"==sys.argv[1], "Docker sees different directory"
+controls=lockdown()
+assert controls["seccomp"] and controls["no_new_privs"]
+print("Docker: originele data geverifieerd; execve, execveat en privilegeverhoging geblokkeerd.")
+print("Landlock:", controls["landlock"])
+print("Extra noexec-mount:", bool(os.statvfs("/srv").f_flag & os.ST_NOEXEC))
 ' "$EXPECTED"
 }
-if probe "$CURRENT"; then
-    echo "De huidige opslagkoppeling werkt in Docker."
-    exit 0
+# The old Matrix Transfer source has already been in use through Docker.
+# Keep the stronger mount if current config already works and has noexec,
+# otherwise use the original folder. No host files are moved or modified.
+CANDIDATE="$SOURCE"
+DOCKER_ROOT=$(sudo docker info --format '{{.DockerRootDir}}')
+if [[ "$DOCKER_ROOT" != /var/snap/docker/* && "$CURRENT" != "$SOURCE" ]] && [[ -d "$CURRENT" ]] && findmnt -rn --mountpoint "$CURRENT" >/dev/null; then
+    # Existing secure alias can be reused only when Docker sees its flags.
+    if sudo env DATA_MOUNT="$CURRENT" docker compose run --rm --no-deps -T --entrypoint python matrix-cloud -c 'import os,sys; s=os.stat("/srv"); assert f"{s.st_dev}:{s.st_ino}"==sys.argv[1]; assert os.statvfs("/srv").f_flag & os.ST_NOEXEC' "$EXPECTED"; then
+        CANDIDATE="$CURRENT"
+    fi
 fi
-echo "Docker kan de huidige koppeling niet veilig gebruiken. Probeer een koppeling in de home-directory."
-if [[ "$CURRENT" != "$HOME_MOUNT" ]] && probe "$HOME_MOUNT"; then
-    # Change only the known local path after Docker verified the new mount.
-    python3 - "$HOME_MOUNT" <<'PY'
+if ! probe "$CANDIDATE"; then
+    echo "De verplichte uitvoeringblokkade is niet bevestigd. Oude File Browser behouden."
+    sudo docker info --format 'Root={{.DockerRootDir}} Security={{json .SecurityOptions}}'
+    exit 1
+fi
+if [[ "$CURRENT" != "$CANDIDATE" ]]; then
+    python3 - "$CANDIDATE" <<'PY'
 import os,pathlib,sys
 p=pathlib.Path('.env')
 s=p.read_text()
@@ -40,11 +52,5 @@ with os.fdopen(fd,'w') as f:
     f.write('\n'.join('DATA_MOUNT='+sys.argv[1] if l.startswith('DATA_MOUNT=') else l for l in s.splitlines())+'\n')
 os.replace(temp,p)
 PY
-    echo "Opslagkoppeling voor Docker hersteld: $HOME_MOUNT"
-    exit 0
 fi
-echo "Docker ziet geen veilige opslagkoppeling. Oude File Browser behouden."
-echo "Controleer Docker-daemon en context:"
-sudo docker context show
-sudo docker info --format 'Root={{.DockerRootDir}} Security={{json .SecurityOptions}}'
-exit 1
+echo "Docker-opslag geverifieerd: $CANDIDATE"
