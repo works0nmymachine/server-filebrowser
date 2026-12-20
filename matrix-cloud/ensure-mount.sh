@@ -3,14 +3,18 @@
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
 [[ -f .env && -f ../compose.legacy.yaml ]] || { echo "Installatieconfiguratie ontbreekt."; exit 1; }
+[[ $EUID -ne 0 ]] || { echo "Draai als gewone gebruiker."; exit 1; }
 DATA_MOUNT=$(awk -F= '$1=="DATA_MOUNT"{print $2}' .env)
-[[ "$DATA_MOUNT" == /srv/matrix-cloud-data ]] || { echo "Onverwachte opslagkoppeling: $DATA_MOUNT"; exit 1; }
+DATA_MOUNT=${MATRIX_MOUNT_OVERRIDE:-$DATA_MOUNT}
+HOME_MOUNT="$(realpath -e "$HOME")/.matrix-cloud-data"
+[[ "$DATA_MOUNT" == /srv/matrix-cloud-data || "$DATA_MOUNT" == "$HOME_MOUNT" ]] || { echo "Onverwachte opslagkoppeling: $DATA_MOUNT"; exit 1; }
 SOURCE=$(cd .. && sudo docker compose -f compose.legacy.yaml config --format json | python3 -c 'import json,sys; print(next(v["source"] for v in json.load(sys.stdin)["services"]["transfers"]["volumes"] if v["target"]=="/w"))')
 SOURCE=$(realpath -e "$SOURCE")
 PARENT=$(realpath ..)
 [[ -d "$SOURCE" && "$SOURCE" != / && "$SOURCE/" != "$PARENT/" && "$PARENT/" != "$SOURCE/"* && "$SOURCE/" != "$PARENT/state/"* && "$SOURCE/" != "$PARENT/.git/"* && "$SOURCE/" != "$PARENT/matrix-cloud/"* ]] || { echo "Ongeldige bronmap."; exit 1; }
+[[ "$DATA_MOUNT/" != "$SOURCE/"* && "$SOURCE/" != "$DATA_MOUNT/"* ]] || { echo "Mount overlapt de bron."; exit 1; }
 # systemd unit syntax: accept only ordinary absolute paths.
-[[ "$SOURCE" =~ ^/[a-zA-Z0-9._/-]+$ ]] || { echo "Datapad vereist handmatige systemd-configuratie."; exit 1; }
+[[ "$SOURCE" =~ ^/[a-zA-Z0-9._/-]+$ && "$DATA_MOUNT" =~ ^/[a-zA-Z0-9._/-]+$ ]] || { echo "Datapad vereist handmatige systemd-configuratie."; exit 1; }
 UNIT=$(systemd-escape --path --suffix=mount "$DATA_MOUNT")
 UNIT_PATH="/etc/systemd/system/$UNIT"
 if ! findmnt -rn --mountpoint "$DATA_MOUNT" >/dev/null; then

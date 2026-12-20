@@ -68,6 +68,7 @@ for flag in noexec nosuid nodev; do
   [[ ",$opts," == *",$flag,"* ]] || { echo "Mount vereist $flag. Container niet gestart."; exit 1; }
 done
 printf 'APP_UID=%s\nAPP_GID=%s\nLAN_IP=%s\nLAN_CIDR=%s\nDATA_MOUNT=%s\n' "$(id -u)" "$(id -g)" "$LAN_IP" "$LAN_CIDR" "$DATA_MOUNT" > .env
+bash repair-docker-mount.sh
 sudo docker compose up -d --build --wait
 echo "Controleer: sudo docker compose logs --tail=80"
 echo "Vertrouw voor toegang eerst het eigen certificaat tls/cert.pem op je apparaat (controleer fingerprint)."

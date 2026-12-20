@@ -5,7 +5,6 @@ cd "$(dirname "$(realpath "$0")")"
 if [[ ! -f .env ]]; then
     exec bash install.sh
 fi
-bash ensure-mount.sh
 LAN_IP=$(awk -F= '$1=="LAN_IP"{print $2}' .env)
 CIDR=$(ip -o -4 addr show | awk -v ip="$LAN_IP" 'split($4,a,"/") && a[1]==ip {print $4; exit}')
 LAN_CIDR=$(python3 - "$CIDR" <<'PY'
@@ -19,6 +18,7 @@ PY
 if ! grep -q '^LAN_CIDR=' .env; then
     printf '\nLAN_CIDR=%s\n' "$LAN_CIDR" >> .env
 fi
+bash repair-docker-mount.sh
 sudo docker compose up -d --build --wait
 echo "Open https://$LAN_IP:8443. Geen login nodig."
 sudo docker compose ps
