@@ -4,8 +4,50 @@ const el=(tag,t,c)=>{const n=document.createElement(tag);if(t!=null)n.textConten
 const dialog=$('dialog'),panel=$('panel'),small=matchMedia('(max-width:850px)')
 let me,path='',items=[],grid,write,sort='name',reverse=false,activeMenu,timer,selected
 function message(t){$('toast').hidden=false;$('toast').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,4200)}
-function modal(t,...children){$('title').textContent=t;panel.replaceChildren(...children);if(!dialog.open)dialog.showModal()}
-on('dismiss',()=>dialog.close())
+// Every transient screen gets its own browser-history entry. Native Back and
+// the in-app close buttons use the same path, without reloading the file list.
+const historySession=Math.random().toString(36).slice(2),layers=new Map()
+let layerIds=[],nextLayerId=0,backPending=false,afterBack
+const topLayer=()=>layers.get(layerIds.at(-1))
+history.replaceState({...history.state,matrixSession:historySession,matrixLayers:[]},'')
+function applyLayers(ids){
+ let shared=0;while(shared<layerIds.length&&shared<ids.length&&layerIds[shared]===ids[shared])shared++
+ while(layerIds.length>shared)layers.get(layerIds.pop()).hide()
+ for(const id of ids.slice(shared)){layerIds.push(id);layers.get(id).show()}
+}
+function openLayer(kind,show,hide,replace=topLayer()?.kind==='menu'){
+ if(backPending)return
+ const id=++nextLayerId,ids=layerIds.slice(0,replace?-1:undefined)
+ layers.set(id,{kind,show,hide})
+ ids.push(id);history[replace?'replaceState':'pushState']({matrixSession:historySession,matrixLayers:ids},'')
+ applyLayers(ids)
+ // A new entry discards the forward branch, so release obsolete DOM snapshots.
+ for(const key of layers.keys())if(!ids.includes(key))layers.delete(key)
+}
+function backLayers(count=1,after){
+ if(backPending||!layerIds.length)return
+ backPending=true;afterBack=after;history.go(-Math.min(count,layerIds.length))
+}
+function closeLayer(kind,after){if(topLayer()?.kind===kind)backLayers(1,after)}
+window.addEventListener('popstate',e=>{
+ const valid=e.state?.matrixSession===historySession&&Array.isArray(e.state.matrixLayers)&&e.state.matrixLayers.every(id=>layers.has(id))
+ applyLayers(valid?e.state.matrixLayers:[])
+ const callback=afterBack;backPending=false;afterBack=null;if(callback)callback()
+})
+function modal(t,...children){
+ let previous,content=children
+ openLayer('dialog',()=>{
+  previous=dialog.open?{title:$('title').textContent,nodes:[...panel.childNodes]}:null
+  $('title').textContent=t;panel.replaceChildren(...content);if(!dialog.open)dialog.showModal()
+ },()=>{
+  content=[...panel.childNodes]
+  if(previous){$('title').textContent=previous.title;panel.replaceChildren(...previous.nodes)}
+  else{dialog.close();panel.replaceChildren()}
+ })
+}
+function closeDialog(after){closeLayer('dialog',after)}
+on('dismiss',()=>closeDialog())
+dialog.addEventListener('cancel',e=>{e.preventDefault();closeDialog()})
 window.onunhandledrejection=e=>message(e.reason.message)
 async function api(action,data={},upload=false){
  const r=await fetch(upload?action:'/api/'+action,{method:'POST',headers:{'X-Matrix':'1'},body:upload?data:JSON.stringify(data)})
@@ -46,7 +88,7 @@ function actions(f){
  if(!f)return message('Kies een bestand via de drie puntjes')
  modal(f.name,el('p',date(f.modified)+(f.folder?'':' · '+size(f.size))))
  if(!f.folder){const a=el('a','↓ Downloaden');a.href=url(f);a.download=f.name;panel.append(a)
- if(isPhoto(f))panel.append(btn('Foto bekijken',()=>{dialog.close();view(f)}))}
+ if(isPhoto(f))panel.append(btn('Foto bekijken',()=>{if(!viewer.hidden)closeDialog();else view(f,true)}))}
  if(write)for(const [op,label] of Object.entries({rename:'Hernoemen',move:'Verplaatsen',copy:'Kopiëren',delete:'Verwijderen'})){
   if(op==='copy'&&f.folder)continue
   panel.append(btn(label,async()=>{
@@ -57,7 +99,7 @@ function actions(f){
    if(op==='rename'||op==='copy')name=prompt('Nieuwe naam',name)
    if(!name)return
    await api('change',{op:op==='rename'?'move':op,path,name:f.name,version:f.version,target,new:name})
-   dialog.close();if(!$('viewer').hidden)closePhoto();await load()
+   closeDialog(()=>{if(!viewer.hidden)closePhoto()});await load()
   }))
  }
 }
@@ -77,16 +119,23 @@ function navigation(){
  if(!me)return
  const groups={'Bestanden':write?{'↑ Uploaden':()=>$('picker').click(),'Map uploaden':()=>$('folder').click(),'Nieuwe map':()=>create('mkdir'),'Nieuw bestand':()=>create('new'),'Vernieuwen':()=>load()}:{'Vernieuwen':()=>load()},'Bewerken':{'Bestandsacties':()=>actions(selected)},'Weergave':{'Lijst':()=>{grid=false;render()},'Raster':()=>{grid=true;render()},'Sorteren op naam':()=>order('name'),'Op datum':()=>order('modified'),'Op grootte':()=>order('size')}}
  if(me.role==='admin')groups.Beheer=Object.fromEntries(['Overzicht','Opslag','NoteApp','Fotoweergave','Beveiliging'].map(k=>[k,()=>admin(k)]))
- $('nav').replaceChildren();$('menu').hidden=true
+ $('nav').replaceChildren();if(topLayer()?.kind==='menu')closeLayer('menu')
  for(const k of small.matches?['Menu']:Object.keys(groups)){
  const b=btn(k+' ▾',()=>{
-  let m=$('menu');if(!m.hidden&&activeMenu===k){m.hidden=true;return}
-  activeMenu=k;m.replaceChildren()
-  for(const g of k==='Menu'?Object.keys(groups):[k]){m.append(el('small',g));for(const [label,fn] of Object.entries(groups[g]))m.append(btn(label,()=>{m.hidden=true;return fn()}))}
-  m.hidden=false;m.style.left=Math.max(4,Math.min(innerWidth-m.offsetWidth-5,b.getBoundingClientRect().left))+'px'
+  let m=$('menu');if(!m.hidden&&activeMenu===k){closeLayer('menu');return}
+  const showMenu=()=>{
+   activeMenu=k;m.replaceChildren()
+   for(const g of k==='Menu'?Object.keys(groups):[k]){m.append(el('small',g));for(const [label,fn] of Object.entries(groups[g]))m.append(btn(label,()=>{
+    // File pickers need the original click's user activation.
+    if(label==='↑ Uploaden'||label==='Map uploaden'){fn();closeLayer('menu')}
+    else closeLayer('menu',fn)
+   }))}
+   m.hidden=false;m.style.left=Math.max(4,Math.min(innerWidth-m.offsetWidth-5,b.getBoundingClientRect().left))+'px'
+  }
+  openLayer('menu',showMenu,()=>{m.hidden=true;activeMenu=null},topLayer()?.kind==='menu')
  });$('nav').append(b)}
 }
-small.onchange=navigation;document.addEventListener('click',e=>{if(!e.target.closest('nav,#menu'))$('menu').hidden=true})
+small.onchange=()=>{if(small.matches&&!layerIds.some(id=>layers.get(id).kind==='note'||layers.get(id).kind==='expandedNote'))$('note').hidden=true;navigation()};document.addEventListener('click',e=>{if(!e.target.closest('nav,#menu')&&topLayer()?.kind==='menu')closeLayer('menu')})
 async function admin(section){
  const d=await api('admin'),p=d.prefs;modal(section)
  if(section==='Overzicht'||section==='Opslag')panel.append(el('p','Mijn cloud · '+size(d.free)+' vrij van '+size(d.total)),el('p','Open toegang · '+d.lan+' · uploadlimiet '+p.limit+' MB'))
@@ -94,7 +143,7 @@ async function admin(section){
  const options={Opslag:{limit:'Maximale upload (1–10240 MB)'},NoteApp:{note:'Kladblok standaard open op desktop'},Fotoweergave:{thumbs:'Miniaturen tonen',preload:'Vorige en volgende foto vooraf laden',grid:'Raster als standaard',cache:'Fotocache per tabblad (0–256 MB)'}}[section]
  if(options){
  for(const [k,t] of Object.entries(options)){const l=el('label',t),i=el('input');i.type=typeof p[k]==='boolean'?'checkbox':'number';i.value=p[k];i.checked=!!p[k];i.oninput=()=>p[k]=i.type==='checkbox'?i.checked:Number(i.value);l.prepend(i);panel.append(l)}
- panel.append(btn('Opslaan',async()=>{await api('prefs',p);me.prefs=p;flush();render();dialog.close();message('Opgeslagen · standaardweergave na herladen')}))
+ panel.append(btn('Opslaan',async()=>{await api('prefs',p);me.prefs=p;flush();render();closeDialog();message('Opgeslagen · standaardweergave na herladen')}))
  if(section==='Fotoweergave')panel.append(btn('Fotocache dit tabblad wissen',()=>{flush();message('Cache gewist')}))
  }
 }
@@ -116,13 +165,26 @@ async function save(){
  try{const n=await api('note',{body,id:current.id});current=n;remember();if(area.value===body){dirty=false;status('✓ Opgeslagen · '+date(n.stamp))}}
  catch(e){
   if(e.status===409){conflict=true;status('Versieconflict · open Historie om te herstellen');const latest=await api('note')
-   modal('Iemand anders heeft opgeslagen',el('p','Nieuwste tekst op de server'),el('pre',latest.body),btn('Mijn tekst kopiëren',()=>copyText(area.value)),btn('Nieuwste versie laden',()=>{applyNote(latest);dialog.close()}),btn('Mijn tekst als nieuwe versie bewaren',()=>{current=latest;conflict=false;dialog.close();save()}))
+   modal('Iemand anders heeft opgeslagen',el('p','Nieuwste tekst op de server'),el('pre',latest.body),btn('Mijn tekst kopiëren',()=>copyText(area.value)),btn('Nieuwste versie laden',()=>{applyNote(latest);closeDialog()}),btn('Mijn tekst als nieuwe versie bewaren',()=>{current=latest;conflict=false;closeDialog();save()}))
   }else status('Niet opgeslagen · '+e.message)
  }finally{saving=false;if(dirty&&!conflict&&me)delay=setTimeout(save,3000)}
 }
 area.oninput=()=>{dirty=true;status(conflict?'Versieconflict · kies Historie':'Nog niet opgeslagen…');clearTimeout(delay);delay=setTimeout(save,500)}
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
-on('pad',()=>{$('note').hidden=!$('note').hidden;sync()});on('closeNote',()=>{$('note').hidden=true;$('note').classList.remove('full')});on('expand',()=>$('note').classList.toggle('full'))
+function openNote(){openLayer('note',()=>{$('note').hidden=false;sync()},()=>{$('note').hidden=true;$('note').classList.remove('full')})}
+function closeNote(){
+ const kinds=layerIds.map(id=>layers.get(id).kind)
+ if(kinds.at(-1)==='expandedNote'){
+  if(kinds.at(-2)==='note')backLayers(2)
+  else backLayers(1,()=>{$('note').hidden=true})
+ }else if(topLayer()?.kind==='note')closeLayer('note')
+ else{$('note').hidden=true;$('note').classList.remove('full')}
+}
+on('pad',()=>{$('note').hidden?openNote():closeNote()});on('closeNote',closeNote)
+on('expand',()=>{
+ if(topLayer()?.kind==='expandedNote')closeLayer('expandedNote')
+ else openLayer('expandedNote',()=>{$('note').hidden=false;$('note').classList.add('full')},()=>$('note').classList.remove('full'))
+})
 on('copy',()=>copyText(area.value))
 on('paste',async()=>{if(!area.readOnly){if(navigator.clipboard?.readText){try{area.setRangeText(await navigator.clipboard.readText(),area.selectionStart,area.selectionEnd,'end');area.oninput();return}catch{}}area.focus();message('Plak via lang indrukken of Ctrl+V')}})
 on('clear',()=>{if(!area.readOnly&&confirm('Voor iedereen leegmaken?')){area.value='';area.oninput()}})
@@ -130,7 +192,7 @@ on('txt',()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([area.value],{
 on('history',async()=>{const entries=await api('history');modal('Laatste versies')
  for(const [id,body,author,stamp] of entries)panel.append(btn(date(stamp)+' · '+author,()=>{
  modal('Versie '+id,el('pre',body),btn('Kopiëren',()=>copyText(body)))
- if(write)panel.append(btn('Herstellen',()=>{if(confirm('Huidige tekst vervangen?')){current={id:entries[0][0]};conflict=false;area.value=body;area.oninput();dialog.close()}}))
+ if(write)panel.append(btn('Herstellen',()=>{if(confirm('Huidige tekst vervangen?')){current={id:entries[0][0]};conflict=false;area.value=body;area.oninput();closeDialog()}}))
  }))})
 const cache=new Map(),pending=new Map();let used=0
 function flush(){cache.clear();used=0}
@@ -158,7 +220,11 @@ function scale(z,cx=0,cy=0){
  x=clamp(x,(photo.naturalWidth||w)*s*zoom-w);y=clamp(y,(photo.naturalHeight||h)*s*zoom-h)
  photo.style.transform='translate('+x+'px,'+y+'px) scale('+zoom+')';$('percent').textContent=Math.round(zoom*100)+'%'
 }
-function view(f){photos=visible().filter(isPhoto);viewer.hidden=false;viewer.classList.remove('clean');return show(photos.indexOf(f))}
+function view(f,replace=topLayer()?.kind==='menu'){
+ const list=visible().filter(isPhoto);let position=list.indexOf(f)
+ if(position<0)return
+ openLayer('photo',()=>{photos=list;viewer.hidden=false;viewer.classList.remove('clean');show(position)},()=>{position=index;hidePhoto()},replace)
+}
 async function show(i){
  if(!photos[i])return
  clearTimeout(tap);const id=++seq,f=photos[index=i];$('caption').textContent=f.name+' · '+(i+1)+' van '+photos.length
@@ -172,7 +238,8 @@ async function show(i){
  photo.onload=()=>{photo.hidden=false;scale(1)};photo.onerror=()=>message('Ongeldige foto');photo.src=src=URL.createObjectURL(b)
  if(me.prefs.preload)for(const n of [i-1,i+1])if(photos[n])imageBlob(photos[n]).catch(()=>{})
 }
-function closePhoto(){seq++;viewer.hidden=true;clearTimeout(tap);points.clear();URL.revokeObjectURL(src);photo.removeAttribute('src');$('strip').replaceChildren();if(document.fullscreenElement)document.exitFullscreen()}
+function hidePhoto(){seq++;viewer.hidden=true;clearTimeout(tap);points.clear();URL.revokeObjectURL(src);photo.removeAttribute('src');$('strip').replaceChildren();if(document.fullscreenElement)document.exitFullscreen()}
+function closePhoto(){closeLayer('photo')}
 on('back',closePhoto);on('prev',()=>show(index-1));on('next',()=>show(index+1));on('plus',()=>scale(zoom*1.5));on('minus',()=>scale(zoom/1.5));on('percent',()=>scale(1))
 on('details',()=>{actions(photos[index]);panel.prepend(el('p',photo.naturalWidth+' × '+photo.naturalHeight+' px'))})
 on('fit',()=>document.fullscreenElement?document.exitFullscreen():viewer.requestFullscreen?viewer.requestFullscreen():viewer.classList.toggle('clean'))
@@ -184,7 +251,7 @@ stage.onpointercancel=()=>{points.clear();start=null}
 stage.onpointerup=e=>{if(!points.delete(e.pointerId)||points.size||!start)return;const dx=e.clientX-start.clientX,dy=e.clientY-start.clientY
  if(Math.hypot(dx,dy)<10){if(Date.now()-lastTap<300){clearTimeout(tap);scale(zoom>1?1:2);lastTap=0}else{lastTap=Date.now();tap=setTimeout(()=>viewer.classList.toggle('clean'),310)}}
  else if(zoom===1){if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy))return show(index+(dx<0?1:-1));if(dy>80)closePhoto()}}
-document.onkeydown=e=>{if(dialog.open)return;if(e.key==='Escape')$('menu').hidden=true;if(viewer.hidden)return;if(e.key==='Escape')closePhoto();if(e.key==='ArrowRight')return show(index+1);if(e.key==='ArrowLeft')return show(index-1)}
+document.onkeydown=e=>{if(dialog.open)return;if(e.key==='Escape'&&topLayer()){backLayers();return}if(viewer.hidden)return;if(e.key==='ArrowRight')return show(index+1);if(e.key==='ArrowLeft')return show(index-1)}
 async function boot(){
  try{me=await api('me')}catch(e){message(e.message);return}
  write=me.role!=='read';grid=me.prefs.grid;$('shell').hidden=false;$('note').hidden=small.matches||!me.prefs.note
