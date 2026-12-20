@@ -4,7 +4,7 @@ import httpx
 # Harmless verification of the process-level execution filter.
 r=subprocess.run([sys.executable,'-c',"import app,os,ctypes;app.lockdown();assert ctypes.CDLL(None).prctl(39,0,0,0,0)==1;\ntry: os.execv('/bin/true',['true'])\nexcept PermissionError: print('exec blocked');raise SystemExit(42)"],env=dict(os.environ,ORIGIN='http://127.0.0.1:8123',LAN_CIDR='127.0.0.0/8'))
 assert r.returncode==42
-r=subprocess.run([sys.executable,'-c',"import app;from types import SimpleNamespace as N; assert app.allowed_client(N(client=N(host='192.168.50.25'))); assert not app.allowed_client(N(client=N(host='192.168.51.25'))); assert not app.allowed_client(N(client=N(host='8.8.8.8'))); print('LAN scope passed')"],env=dict(os.environ,ORIGIN='https://192.168.50.24:8443',LAN_CIDR='192.168.50.0/24'))
+r=subprocess.run([sys.executable,'-c',"import app;from types import SimpleNamespace as N; assert app.allowed_client(N(client=N(host='192.168.50.25'))); assert not app.allowed_client(N(client=N(host='192.168.51.25'))); assert not app.allowed_client(N(client=N(host='8.8.8.8'))); print('LAN scope passed')"],env=dict(os.environ,ORIGIN='http://192.168.50.24:3923',LAN_CIDR='192.168.50.0/24'))
 assert r.returncode==0
 with tempfile.TemporaryDirectory() as t:
     data,state=Path(t)/'data',Path(t)/'state';data.mkdir();state.mkdir()

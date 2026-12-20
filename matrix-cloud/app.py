@@ -1,5 +1,5 @@
 import os, stat, contextlib, ctypes, errno, secrets, sqlite3, json, shutil, ipaddress
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from starlette.background import BackgroundTask
@@ -8,16 +8,15 @@ from security import lockdown
 ROOT=os.environ.get('DATA','/srv')
 STATE=os.environ.get('STATE','/state')
 ORIGIN=os.environ['ORIGIN']
-assert ORIGIN.startswith(('https://','http://127.0.0.1:'))
-HOST=ORIGIN.split('//',1)[1]
+origin=urlsplit(ORIGIN)
+assert origin.scheme in ('http','https') and origin.hostname and origin.port and not origin.username and not origin.path and not origin.query and not origin.fragment
+HOST=origin.netloc
 PREFIX='.matrix-part-'
 libc=ctypes.CDLL(None,use_errno=True)
 LAN=ipaddress.IPv4Network(os.environ['LAN_CIDR'])
-if ORIGIN.startswith('https://'):
-    assert any(LAN.subnet_of(ipaddress.IPv4Network(net)) for net in ('192.168.0.0/16','172.16.0.0/12','10.0.0.0/8'))
-    assert ipaddress.IPv4Address(HOST.rsplit(':',1)[0]) in LAN
-else:
-    assert LAN.subnet_of(ipaddress.IPv4Network('127.0.0.0/8'))
+address=ipaddress.IPv4Address(origin.hostname)
+assert address in LAN
+assert any(LAN.subnet_of(ipaddress.IPv4Network(net)) for net in ('192.168.0.0/16','172.16.0.0/12','10.0.0.0/8','127.0.0.0/8'))
 
 def allowed_client(req):
     try:return bool(req.client and ipaddress.IPv4Address(req.client.host) in LAN)

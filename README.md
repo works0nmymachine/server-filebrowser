@@ -8,11 +8,11 @@ git pull --ff-only
 bash switch-matrix-cloud.sh
 ```
 
-Daarna volstaan `git pull --ff-only` en `docker compose up -d --build` vanuit de hoofdmap. De bestaande HTTP-poort verwijst door naar de nieuwe HTTPS-interface. Lees [Matrix Cloud](matrix-cloud/README.md) voor de installatie en veiligheidsinstellingen.
+Daarna volstaan `git pull --ff-only` en `docker compose up -d --build` vanuit de hoofdmap. Matrix Cloud draait rechtstreeks op de bestaande HTTP-poort 3923, uitsluitend voor het ingestelde lokale subnet. HTTP versleutelt de data niet. Lees [Matrix Cloud](matrix-cloud/README.md) voor de installatie en veiligheidsinstellingen.
 
 ## Vorige versie (legacy)
 
-De onderstaande documentatie betreft de oude Matrix Transfer-interface. Voor die versie moet `docker compose -f compose.legacy.yaml` gebruikt worden. Start deze niet tegelijk met de redirect op dezelfde poort.
+De onderstaande documentatie betreft de oude Matrix Transfer-interface. Voor die versie moet `docker compose -f compose.legacy.yaml` gebruikt worden. Start deze niet tegelijk met Matrix Cloud op dezelfde poort.
 
 # <img src="ui/matrix.svg" width="36" alt=""> Matrix Transfer
 

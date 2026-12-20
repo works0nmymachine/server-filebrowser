@@ -12,6 +12,13 @@ async function api(action,data={},upload=false){
  if(!r.ok){const j=await r.json().catch(()=>({}));throw Object.assign(Error(j.detail||'Verzoek mislukt'),{status:r.status})}
  return r.json()
 }
+async function copyText(value){
+ if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(value);message('Gekopieerd');return}catch{}}
+ const field=el('textarea');field.value=value;field.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0'
+ const parent=dialog.open?dialog:document.body;parent.append(field);field.focus();field.select();field.setSelectionRange(0,value.length)
+ let ok=false;try{ok=document.execCommand('copy')}catch{}field.remove()
+ if(ok)message('Gekopieerd');else{area.focus();area.select();message('Selecteer en kopieer met je apparaat')}
+}
 function size(n){let u=0;while(n>=1024&&u<4){n/=1024;u++}return n.toFixed(u?1:0)+' '+['B','KB','MB','GB','TB'][u]}
 const date=n=>new Date(n*1000).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}),join=(p,n)=>p?p+'/'+n:n
 const isPhoto=f=>!f.folder&&/\.(jpe?g|png|gif|webp)$/i.test(f.name)
@@ -109,20 +116,20 @@ async function save(){
  try{const n=await api('note',{body,id:current.id});current=n;remember();if(area.value===body){dirty=false;status('✓ Opgeslagen · '+date(n.stamp))}}
  catch(e){
   if(e.status===409){conflict=true;status('Versieconflict · open Historie om te herstellen');const latest=await api('note')
-   modal('Iemand anders heeft opgeslagen',el('p','Nieuwste tekst op de server'),el('pre',latest.body),btn('Mijn tekst kopiëren',()=>navigator.clipboard.writeText(area.value)),btn('Nieuwste versie laden',()=>{applyNote(latest);dialog.close()}),btn('Mijn tekst als nieuwe versie bewaren',()=>{current=latest;conflict=false;dialog.close();save()}))
+   modal('Iemand anders heeft opgeslagen',el('p','Nieuwste tekst op de server'),el('pre',latest.body),btn('Mijn tekst kopiëren',()=>copyText(area.value)),btn('Nieuwste versie laden',()=>{applyNote(latest);dialog.close()}),btn('Mijn tekst als nieuwe versie bewaren',()=>{current=latest;conflict=false;dialog.close();save()}))
   }else status('Niet opgeslagen · '+e.message)
  }finally{saving=false;if(dirty&&!conflict&&me)delay=setTimeout(save,3000)}
 }
 area.oninput=()=>{dirty=true;status(conflict?'Versieconflict · kies Historie':'Nog niet opgeslagen…');clearTimeout(delay);delay=setTimeout(save,500)}
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
 on('pad',()=>{$('note').hidden=!$('note').hidden;sync()});on('closeNote',()=>{$('note').hidden=true;$('note').classList.remove('full')});on('expand',()=>$('note').classList.toggle('full'))
-on('copy',async()=>{await navigator.clipboard.writeText(area.value);message('Gekopieerd')})
-on('paste',async()=>{if(!area.readOnly){area.setRangeText(await navigator.clipboard.readText(),area.selectionStart,area.selectionEnd,'end');area.oninput()}})
+on('copy',()=>copyText(area.value))
+on('paste',async()=>{if(!area.readOnly){if(navigator.clipboard?.readText){try{area.setRangeText(await navigator.clipboard.readText(),area.selectionStart,area.selectionEnd,'end');area.oninput();return}catch{}}area.focus();message('Plak via lang indrukken of Ctrl+V')}})
 on('clear',()=>{if(!area.readOnly&&confirm('Voor iedereen leegmaken?')){area.value='';area.oninput()}})
 on('txt',()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([area.value],{type:'text/plain'}));a.download='notepad.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)})
 on('history',async()=>{const entries=await api('history');modal('Laatste versies')
  for(const [id,body,author,stamp] of entries)panel.append(btn(date(stamp)+' · '+author,()=>{
- modal('Versie '+id,el('pre',body),btn('Kopiëren',()=>navigator.clipboard.writeText(body)))
+ modal('Versie '+id,el('pre',body),btn('Kopiëren',()=>copyText(body)))
  if(write)panel.append(btn('Herstellen',()=>{if(confirm('Huidige tekst vervangen?')){current={id:entries[0][0]};conflict=false;area.value=body;area.oninput();dialog.close()}}))
  }))})
 const cache=new Map(),pending=new Map();let used=0

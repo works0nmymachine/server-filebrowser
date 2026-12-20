@@ -2,9 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
 if [[ $EUID -eq 0 ]]; then echo "Draai als je gewone Matrix gebruiker, zonder sudo."; exit 1; fi
-if [[ -e .env || -e state || -e tls ]]; then echo "Installatie bestaat al. Gebruik docker compose up -d --build."; exit 1; fi
+if [[ -e .env || -e state ]]; then echo "Installatie bestaat al. Gebruik docker compose up -d --build."; exit 1; fi
 command -v docker >/dev/null
-command -v openssl >/dev/null
 command -v python3 >/dev/null
 sudo docker compose version
 # Reuse the running Matrix Transfer project configuration when installed in its repository.
@@ -48,18 +47,13 @@ PYLAN
 DATA_MOUNT="$SOURCE"
 echo "Bron: $SOURCE"
 echo "Uitvoercontrole: seccomp en no_new_privs, vóór iedere aanvraag."
-echo "HTTPS: https://$LAN_IP:8443"
+echo "HTTP: http://$LAN_IP:3923 (lokaal, geen versleuteling)"
 echo "Open toegang zonder login voor $LAN_CIDR. Iedereen daar kan data wijzigen en wissen."
 echo "De oude File Browser blijft actief totdat de overstap is bevestigd."
 read -rp "Doorgaan? [ja/N] " answer
 [[ "$answer" == ja ]] || exit 1
 umask 077
-mkdir state tls
-openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 365 -subj "/CN=Matrix Cloud" -addext "subjectAltName=IP:$LAN_IP" -keyout tls/key.pem -out tls/cert.pem
+mkdir state
 printf 'APP_UID=%s\nAPP_GID=%s\nLAN_IP=%s\nLAN_CIDR=%s\nDATA_MOUNT=%s\n' "$(id -u)" "$(id -g)" "$LAN_IP" "$LAN_CIDR" "$DATA_MOUNT" > .env
 bash repair-docker-mount.sh
-sudo docker compose up -d --build --wait
-echo "Controleer: sudo docker compose logs --tail=80"
-echo "Vertrouw voor toegang eerst het eigen certificaat tls/cert.pem op je apparaat (controleer fingerprint)."
-openssl x509 -in tls/cert.pem -noout -fingerprint -sha256
-echo "Open https://$LAN_IP:8443. Geen login nodig."
+echo "Installatie voorbereid. Start vanuit de hoofdmap met bash switch-matrix-cloud.sh."
