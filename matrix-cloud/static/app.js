@@ -9,16 +9,19 @@ function message(t){$('toast').hidden=false;$('toast').textContent=t;clearTimeou
 const historySession=Math.random().toString(36).slice(2),layers=new Map()
 let layerIds=[],nextLayerId=0,backPending=false,afterBack
 const topLayer=()=>layers.get(layerIds.at(-1))
+const folderPath=ids=>{for(let i=ids.length-1;i>=0;i--){const l=layers.get(ids[i]);if(l.kind==='folder')return l.folder}return ''}
 history.replaceState({...history.state,matrixSession:historySession,matrixLayers:[]},'')
 function applyLayers(ids){
+ const oldFolder=folderPath(layerIds),newFolder=folderPath(ids)
  let shared=0;while(shared<layerIds.length&&shared<ids.length&&layerIds[shared]===ids[shared])shared++
  while(layerIds.length>shared)layers.get(layerIds.pop()).hide()
+ if(oldFolder!==newFolder)load(newFolder).catch(e=>message(e.message))
  for(const id of ids.slice(shared)){layerIds.push(id);layers.get(id).show()}
 }
-function openLayer(kind,show,hide,replace=topLayer()?.kind==='menu'){
+function openLayer(kind,show,hide,replace=topLayer()?.kind==='menu',folder){
  if(backPending)return
  const id=++nextLayerId,ids=layerIds.slice(0,replace?-1:undefined)
- layers.set(id,{kind,show,hide})
+ layers.set(id,{kind,show,hide,folder})
  ids.push(id);history[replace?'replaceState':'pushState']({matrixSession:historySession,matrixLayers:ids},'')
  applyLayers(ids)
  // A new entry discards the forward branch, so release obsolete DOM snapshots.
@@ -65,10 +68,25 @@ function size(n){let u=0;while(n>=1024&&u<4){n/=1024;u++}return n.toFixed(u?1:0)
 const date=n=>new Date(n*1000).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}),join=(p,n)=>p?p+'/'+n:n
 const isPhoto=f=>!f.folder&&/\.(jpe?g|png|gif|webp)$/i.test(f.name)
 const url=(f,photo=false,p=path)=>'/file?'+new URLSearchParams({path:p,name:f.name,photo})
+let listSequence=0
+function navigateFolder(p){
+ if(p===path||backPending)return
+ if(p===''||path.startsWith(p+'/')){
+  const index=p===''?-1:layerIds.findLastIndex(id=>{const layer=layers.get(id);return layer.kind==='folder'&&layer.folder===p})
+  backLayers(layerIds.length-index-1);return
+ }
+ // Folder rows always lead to a direct child; each child gets one Back step.
+ openLayer('folder',()=>{},()=>{},topLayer()?.kind==='menu',p)
+}
 async function load(p=path){
- const data=await api('list',{path:p});if(path!==p)$('search').value='';path=p;items=data;selected=null
- $('crumb').replaceChildren(btn('⌂ Mijn cloud',()=>load('')))
- let a='';for(const s of p?p.split('/'):[]){const to=a=join(a,s);$('crumb').append('›',btn(s,()=>load(to)))}$('crumb').scrollLeft=99999;render()
+ const request=++listSequence
+ if(path!==p){$('search').value='';path=p;items=[];selected=null;render()}
+ $('crumb').replaceChildren(btn('⌂ Mijn cloud',()=>navigateFolder('')))
+ let a='';for(const s of p?p.split('/'):[]){const to=a=join(a,s);$('crumb').append('›',btn(s,()=>navigateFolder(to)))}$('crumb').scrollLeft=99999
+ let data
+ try{data=await api('list',{path:p})}catch(e){if(request!==listSequence)return;throw e}
+ if(request!==listSequence)return
+ items=data;selected=null;render()
 }
 function visible(){return items.filter(f=>f.name.toLowerCase().includes($('search').value.toLowerCase())).sort((a,b)=>b.folder-a.folder||(reverse?-1:1)*(sort==='name'?a.name.localeCompare(b.name,'nl',{numeric:true}):a[sort]-b[sort]))}
 function order(k){reverse=sort===k?!reverse:false;sort=k;render()}
@@ -76,7 +94,7 @@ function render(){
  const rows=$('rows'),list=visible();observer.disconnect();rows.replaceChildren();rows.className=grid?'grid':'';$('view').textContent=grid?'☷':'▦'
  if(!grid){let h=el('div',null,'row head');for(const [k,t] of Object.entries({name:'Naam',modified:'Gewijzigd',size:'Grootte'}))h.append(btn(t+(sort===k?(reverse?' ↓':' ↑'):''),()=>order(k)));rows.append(h)}
  for(const f of list){
-  const row=el('div',null,'row'),open=btn('',()=>{selected=f;return f.folder?load(join(path,f.name)):isPhoto(f)?view(f):actions(f)})
+  const row=el('div',null,'row'),open=btn('',()=>{selected=f;return f.folder?navigateFolder(join(path,f.name)):isPhoto(f)?view(f):actions(f)})
   const ico=el('div',f.folder?'📁':isPhoto(f)?'🌄':'📄','ico');open.append(ico,el('span',f.name));open.title=f.name
   if(isPhoto(f)&&me.prefs.thumbs)thumbnail(ico,f)
   const more=btn('⋮',()=>{selected=f;actions(f)});more.className='more';more.title='Acties'
@@ -171,7 +189,7 @@ async function save(){
 }
 area.oninput=()=>{dirty=true;status(conflict?'Versieconflict · kies Historie':'Nog niet opgeslagen…');clearTimeout(delay);delay=setTimeout(save,500)}
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
-function openNote(){openLayer('note',()=>{$('note').hidden=false;sync()},()=>{$('note').hidden=true;$('note').classList.remove('full')})}
+function openNote(){if(!small.matches){$('note').hidden=false;sync();return}openLayer('note',()=>{$('note').hidden=false;sync()},()=>{$('note').hidden=true;$('note').classList.remove('full')})}
 function closeNote(){
  const kinds=layerIds.map(id=>layers.get(id).kind)
  if(kinds.at(-1)==='expandedNote'){

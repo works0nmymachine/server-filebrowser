@@ -20,6 +20,11 @@ with tempfile.TemporaryDirectory() as t:
             except httpx.HTTPError:time.sleep(.1)
         client=httpx.Client(base_url=origin,headers={'origin':origin,'x-matrix':'1'},trust_env=False)
         def post(action,**kw):return client.post('/api/'+action,json=kw)
+        for name,media in [('logo.svg','image/svg+xml'),('icon-192.png','image/png'),('icon-512.png','image/png'),('manifest.webmanifest','application/manifest+json')]:
+            asset=client.get('/static/'+name)
+            assert asset.is_success and asset.headers['content-type'].startswith(media)
+        assert client.get('/static/app.py').status_code==400
+        assert "manifest-src 'self'" in client.get('/').headers['content-security-policy']
         assert post('list',path='').is_success
         assert post('me').json()['open']
         assert post('login').status_code==404
