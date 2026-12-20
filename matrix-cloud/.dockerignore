@@ -4,3 +4,4 @@
 !static
 !static/**
 !redirect.py
+!security.py

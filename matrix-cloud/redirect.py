@@ -1,6 +1,7 @@
 """Local, data-free HTTP entry point. Never serves or receives files."""
 import os, ipaddress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from security import lockdown
 
 ip=os.environ['LAN_IP']
 lan=ipaddress.IPv4Network(os.environ['LAN_CIDR'])
@@ -24,4 +25,6 @@ class Server(ThreadingHTTPServer):
         conn,address=super().get_request()
         conn.settimeout(5)
         return conn,address
+assert os.getuid()!=0, "Run as non-root"
+lockdown()
 Server((ip,port),Handler).serve_forever()

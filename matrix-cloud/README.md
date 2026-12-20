@@ -31,7 +31,7 @@ Een zelfstandige, lokale File Browser met gedeeld kladblok en fotoviewer.
 - Beheer bevat opslag- en fotovoorkeuren, de uploadlimiet, en de zichtbare uitvoeringstatus. Alle apparaten op het lokale subnet delen dezelfde opslag. Een bezoeker kan de uitvoeringstatus niet wijzigen vanuit de webinterface.
 
 ## Beveiliging en grenzen
-- Non-root, alle Linux capabilities verwijderd, geen privilege-escalatie, read-only root filesystem, geen Docker socket, beperkte writable volumes, HTTPS, binding op het lokale LAN-IP, controle van het werkelijke bron-IP (geen proxyheaders) en controle van de herkomst van muterende browserrequests.
+- Non-root, alle Linux capabilities verwijderd, geen privilege-escalatie (PR_SET_NO_NEW_PRIVS vóór requests, ook onder Snap Docker), read-only root filesystem, geen Docker socket, beperkte writable volumes, HTTPS, binding op het lokale LAN-IP, controle van het werkelijke bron-IP (geen proxyheaders) en controle van de herkomst van muterende browserrequests.
 - Seccomp met TSYNC blokkeert execve en execveat in het serverproces vóór requests worden toegelaten. Geen shell, interpreter-API of uploadhooks. Uploads hebben modus 0600. De Linux mount blokkeert direct uitvoeren en setuid/device nodes.
 - Bestandsnamen worden per padcomponent gecontroleerd. De server volgt geen symlinks, accepteert geen hardlinked bestanden of speciale bestandsobjecten en gebruikt atomische tijdelijke bestanden zonder overschrijven.
 - Een interpreter kan bestanden op een noexec mount nog lezen. Ook kan een andere hostservice via de oorspronkelijke opslaglocatie bestanden lezen of uitvoeren. Houd de opslag daarom gescheiden van alle uitvoerbare code en stop de oude browser na verificatie. Geen absolute garantie tegen alle nog onbekende kwetsbaarheden.

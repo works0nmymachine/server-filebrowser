@@ -3,6 +3,7 @@ from urllib.parse import quote
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from starlette.background import BackgroundTask
+from security import lockdown
 
 ROOT=os.environ.get('DATA','/srv')
 STATE=os.environ.get('STATE','/state')
@@ -99,22 +100,6 @@ def change(d):
             if op=='move':move(fd,n,dst,d['new'])
             else:
                 with reader(fd,n) as src, output(dst,d['new']) as out:shutil.copyfileobj(src,out,1048576)
-
-def lockdown():
-    lib=ctypes.CDLL('libseccomp.so.2')
-    lib.seccomp_init.restype=ctypes.c_void_p
-    ctx=ctypes.c_void_p(lib.seccomp_init(ctypes.c_uint32(0x7fff0000)))
-    def check(v):
-        if v!=0:raise RuntimeError('seccomp failed')
-    if not ctx:raise RuntimeError('seccomp failed')
-    try:
-        check(lib.seccomp_attr_set(ctx,4,1))
-        for call in (b'execve',b'execveat'):
-            nr=lib.seccomp_syscall_resolve_name(call)
-            if nr<0:raise RuntimeError('missing syscall')
-            check(lib.seccomp_rule_add(ctx,0x50000|errno.EPERM,nr,0))
-        check(lib.seccomp_load(ctx))
-    finally:lib.seccomp_release(ctx)
 
 @contextlib.asynccontextmanager
 async def startup(app):
