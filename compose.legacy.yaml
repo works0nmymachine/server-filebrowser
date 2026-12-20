@@ -1,0 +1,24 @@
+services:
+  transfers:
+    build: .
+    network_mode: host
+    user: "${PUID:-1000}:${PGID:-1000}"
+    restart: unless-stopped
+    environment:
+      BIND_IP: "${BIND_IP:-127.0.0.1}"
+      PORT: "${PORT:-3923}"
+      LAN_CIDR: "${LAN_CIDR:-lan}"
+      ACCESS: "${ACCESS:-open}"
+      PASSWORD: "${PASSWORD:-}"
+      KEEP_HOURS: "${KEEP_HOURS:-0}"
+    volumes:
+      - ${TRANSFER_DIR:-./transfers}:/w
+      - ./state:/cfg
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop: [ALL]
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "2"

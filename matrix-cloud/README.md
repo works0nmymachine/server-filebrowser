@@ -8,8 +8,8 @@ Een zelfstandige, lokale File Browser met gedeeld kladblok en fotoviewer.
    ```bash
    cd ~/server-filebrowser
    git pull --ff-only
+   bash switch-matrix-cloud.sh
    cd matrix-cloud
-   bash update.sh
    ```
    De installer leest de datamap en het LAN-adres uit de bestaande Compose-configuratie als die beschikbaar is. Controleer de voorgestelde waarden en bevestig met Enter. De installer maakt een bind mount met noexec,nosuid,nodev en open toegang vanaf het eigen LAN-subnet. Het bestaande datapad, de inhoud, eigenaars en oude container worden niet gewijzigd.
 3. Controleer:
@@ -21,12 +21,7 @@ Een zelfstandige, lokale File Browser met gedeeld kladblok en fotoviewer.
    De app weigert op te starten als noexec, nosuid of nodev binnen de container ontbreekt.
 4. Gebruik het lokale HTTPS-adres dat de installer toont. Het nieuwe zelfondertekende certificaat moet eerst vertrouwd worden. Vergelijk daarvoor de SHA256-vingerafdruk met de uitvoer op je eigen server. Gebruik desgewenst een eigen geldig TLS-certificaat met passend IP-SAN (bestanden tls/cert.pem en tls/key.pem). Gebruik geen publieke port forwarding. Beperk ook toegang op je netwerkrouter of host-firewall tot het bedoelde netwerk. Docker-poortpublicatie kan gewone UFW-regels omzeilen.
 5. Open de app rechtstreeks zonder inloggen. Iedereen op het ingestelde subnet kan bestanden lezen, wijzigen en verwijderen en algemene app-instellingen aanpassen. Controleer Beheer → Beveiliging, upload een onschadelijk tekstbestand, bekijk foto's en open NoteApp op twee apparaten.
-6. Als de nieuwe app naar wens werkt en alle bestanden toegankelijk zijn: stop de oude File Browser zodat zijn oude uitvoering en rechten niet langer gebruikt kunnen worden. Voer vanuit matrix-cloud uit:
-   ```bash
-   cd ..
-   sudo docker compose stop transfers
-   ```
-   Maak de oude container niet automatisch opnieuw aan en verwijder de oude database niet. Zorg dat andere services de uploadmap nooit als code-, plug-in-, cron- of webrootmap gebruiken.
+6. Na de overstap verwijst de oude HTTP-poort 3923 naar de nieuwe HTTPS-interface. De oude service is vervangen door een redirect zonder datatoegang. De oorspronkelijke configuratie staat in compose.legacy.yaml. Verwijder de oude database niet. Zorg dat andere services de uploadmap nooit als code-, plug-in-, cron- of webrootmap gebruiken.
 
 ## Bediening
 - Bestanden / Bewerken / Weergave zijn gegroepeerde dropdowns. Mobiel toont één menu. De drie puntjes naast een bestand openen de acties.
@@ -53,7 +48,6 @@ Docker build en echte mobiele/desktop browseracceptatie moeten op Matrix of een 
 ```bash
 cd ~/server-filebrowser
 git pull --ff-only
-cd matrix-cloud
-bash update.sh
+sudo docker compose up -d --build --wait
 ```
 State, certificaten en lokale configuratie vallen buiten Git.

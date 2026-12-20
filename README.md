@@ -1,3 +1,19 @@
+# Matrix Cloud
+
+De nieuwe Matrix Cloud is beschikbaar in deze repository. Voer eenmalig uit:
+
+```bash
+cd ~/server-filebrowser
+git pull --ff-only
+bash switch-matrix-cloud.sh
+```
+
+Daarna volstaan `git pull --ff-only` en `docker compose up -d --build` vanuit de hoofdmap. De bestaande HTTP-poort verwijst door naar de nieuwe HTTPS-interface. Lees [Matrix Cloud](matrix-cloud/README.md) voor de installatie en veiligheidsinstellingen.
+
+## Vorige versie (legacy)
+
+De onderstaande documentatie betreft de oude Matrix Transfer-interface. Voor die versie moet `docker compose -f compose.legacy.yaml` gebruikt worden. Start deze niet tegelijk met de redirect op dezelfde poort.
+
 # <img src="ui/matrix.svg" width="36" alt=""> Matrix Transfer
 
 A Windows Explorer-style browser for a shared transfer folder on an Ubuntu home server. Built on [copyparty](https://github.com/9001/copyparty) 1.20.29. The Docker image adds a browser template, CSS and JavaScript. Copyparty handles the filesystem, HTTP transfers, permissions and login.

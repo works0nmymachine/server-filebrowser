@@ -11,8 +11,8 @@ sudo docker compose version
 # Reuse the running Matrix Transfer project configuration when installed in its repository.
 DEFAULT_SOURCE=""
 DEFAULT_IP=""
-if [[ -f ../compose.yaml && -f ../.env ]]; then
-    defaults=$(cd .. && sudo docker compose config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]["transfers"]; print(next(v["source"] for v in s["volumes"] if v["target"]=="/w")); print(s["environment"]["BIND_IP"])') || defaults=""
+if [[ -f ../compose.legacy.yaml && -f ../.env ]]; then
+    defaults=$(cd .. && sudo docker compose -f compose.legacy.yaml config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]["transfers"]; print(next(v["source"] for v in s["volumes"] if v["target"]=="/w")); print(s["environment"]["BIND_IP"])') || defaults=""
     if [[ -n "$defaults" ]]; then
         DEFAULT_SOURCE=${defaults%%$'\n'*}
         DEFAULT_IP=${defaults##*$'\n'}
@@ -53,7 +53,7 @@ echo "Bron: $SOURCE"
 echo "Bind mount: $DATA_MOUNT (noexec,nosuid,nodev)"
 echo "HTTPS: https://$LAN_IP:8443"
 echo "Open toegang zonder login voor $LAN_CIDR. Iedereen daar kan data wijzigen en wissen."
-echo "De oude File Browser wordt niet aangepast of gestopt."
+echo "De oude File Browser blijft actief totdat de overstap is bevestigd."
 read -rp "Doorgaan? [ja/N] " answer
 [[ "$answer" == ja ]] || exit 1
 umask 077
@@ -68,7 +68,7 @@ for flag in noexec nosuid nodev; do
   [[ ",$opts," == *",$flag,"* ]] || { echo "Mount vereist $flag. Container niet gestart."; exit 1; }
 done
 printf 'APP_UID=%s\nAPP_GID=%s\nLAN_IP=%s\nLAN_CIDR=%s\nDATA_MOUNT=%s\n' "$(id -u)" "$(id -g)" "$LAN_IP" "$LAN_CIDR" "$DATA_MOUNT" > .env
-sudo docker compose up -d --build
+sudo docker compose up -d --build --wait
 echo "Controleer: sudo docker compose logs --tail=80"
 echo "Vertrouw voor toegang eerst het eigen certificaat tls/cert.pem op je apparaat (controleer fingerprint)."
 openssl x509 -in tls/cert.pem -noout -fingerprint -sha256

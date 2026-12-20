@@ -18,6 +18,6 @@ PY
 if ! grep -q '^LAN_CIDR=' .env; then
     printf '\nLAN_CIDR=%s\n' "$LAN_CIDR" >> .env
 fi
-sudo docker compose up -d --build
+sudo docker compose up -d --build --wait
 echo "Open https://$LAN_IP:8443. Geen login nodig."
 sudo docker compose ps

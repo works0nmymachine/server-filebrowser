@@ -1,7 +1,6 @@
 services:
   matrix-cloud:
     build: .
-    container_name: matrix-cloud
     user: "${APP_UID:?Configure APP_UID}:${APP_GID:?Configure APP_GID}"
     environment:
       ORIGIN: "https://${LAN_IP:?Configure LAN_IP}:8443"
@@ -34,4 +33,10 @@ services:
       - /tmp:rw,noexec,nosuid,nodev,size=32m
     pids_limit: 64
     mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,ssl,urllib.request; urllib.request.urlopen(os.environ['ORIGIN'],context=ssl.create_default_context(cafile='/tls/cert.pem'),timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
     restart: unless-stopped
