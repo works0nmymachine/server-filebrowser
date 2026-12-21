@@ -3,16 +3,37 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs')
 function node(tag='div'){
  const classes=new Set()
- return {tagName:tag.toUpperCase(),hidden:true,open:false,childNodes:[],style:{},value:'',classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k),toggle:k=>classes.has(k)?classes.delete(k):classes.add(k)},append(...n){this.childNodes.push(...n)},prepend(...n){this.childNodes.unshift(...n)},replaceChildren(...n){this.childNodes=n},addEventListener(k,f){this[k]=f},showModal(){this.open=true},close(){this.open=false},getBoundingClientRect(){return {left:20}},removeAttribute(){},offsetWidth:220}
+ return {tagName:tag.toUpperCase(),hidden:true,open:false,childNodes:[],style:{},value:'',clientWidth:320,scrollTop:0,attributes:{},setAttribute(k,v){this.attributes[k]=v},classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k),toggle:k=>classes.has(k)?classes.delete(k):classes.add(k)},append(...n){this.childNodes.push(...n)},prepend(...n){this.childNodes.unshift(...n)},replaceChildren(...n){this.childNodes=n.flatMap(x=>x?.isFragment?x.childNodes:[x])},addEventListener(k,f){this[k]=f},showModal(){this.open=true},close(){this.open=false},getBoundingClientRect(){return {left:20}},removeAttribute(){},offsetWidth:220}
 }
 const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)}
 const listeners={},states=[null];let pointer=0,nextPop
 const history={get state(){return states[pointer]},replaceState(s){states[pointer]=s},pushState(s){states.splice(++pointer,Infinity,s)},go(n){assert.ok(pointer+n>=0);nextPop=()=>{pointer+=n;listeners.popstate({state:states[pointer]})}},back(){this.go(-1)},forward(){this.go(1)}}
 const pop=()=>{assert.ok(nextPop);const f=nextPop;nextPop=null;f()}
-const context=vm.createContext({document:{getElementById:get,createElement:node,addEventListener(k,f){listeners[k]=f}},window:{addEventListener(k,f){listeners[k]=f}},history,matchMedia:()=>({matches:true}),IntersectionObserver:class{disconnect(){} observe(){}},innerWidth:390,URLSearchParams,URL:{revokeObjectURL(){}},console,setTimeout,clearTimeout})
+const storage=new Map()
+const context=vm.createContext({localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},document:{getElementById:get,createElement:node,createDocumentFragment(){return Object.assign(node(),{isFragment:true})},addEventListener(k,f){listeners[k]=f}},window:{addEventListener(k,f){listeners[k]=f}},history,matchMedia:()=>({matches:true}),IntersectionObserver:class{disconnect(){} observe(){}},innerWidth:390,URLSearchParams,URL:{revokeObjectURL(){}},console,setTimeout,clearTimeout})
 vm.runInContext(fs.readFileSync(__dirname+'/static/app.js','utf8').replace(/\nboot\(\)\s*$/,'\n'),context)
 const run=s=>vm.runInContext(s,context),click=id=>get(id).onclick()
 run("me={role:'admin',prefs:{}};write=true;path='family/photos';sync=()=>{};navigation()")
+run("initNoteDisplay()")
+assert.equal(get('noteFont').value,'mono')
+assert.equal(get('noteNumbers').attributes['aria-pressed'],'true')
+assert.equal(get('noteLineMirror').childNodes.length,1)
+run("applyNote({id:1,body:'one\\n\\nthree\\n',stamp:0,author:'test'})")
+assert.deepEqual(get('noteLineMirror').childNodes.map(n=>n.textContent),['one','','three',''])
+get('body').scrollTop=64;get('body').onscroll()
+assert.equal(get('noteLineMirror').style.transform,'translateY(-64px)')
+assert.equal(get('noteLineMirror').style.width,'320px')
+const before=get('body').value
+get('noteFont').value='serif';get('noteFont').onchange()
+assert.equal(get('noteEditor').attributes['data-font'],'serif')
+assert.equal(get('body').value,before);assert.equal(run('dirty'),false)
+click('noteNumbers');assert.equal(get('noteGutter').hidden,true);assert.equal(get('noteLineMirror').childNodes.length,0)
+run("noteDisplay={font:'mono',numbers:true};initNoteDisplay()")
+assert.equal(get('noteFont').value,'serif');assert.equal(get('noteGutter').hidden,true)
+click('noteNumbers');assert.equal(get('noteLineMirror').childNodes.length,4)
+get('body').value='edited';run('updateNoteLines()');assert.equal(get('noteLineMirror').childNodes[0].textContent,'edited')
+assert.equal(JSON.parse(storage.get('matrix-note-display')).numbers,true)
+
 click('pad');assert.equal(get('note').hidden,false);assert.equal(pointer,1)
 get('body').value='Unsaved text';run('dirty=true')
 history.back();pop();assert.equal(get('note').hidden,true);assert.equal(run('path'),'family/photos');assert.equal(get('body').value,'Unsaved text');assert.equal(run('dirty'),true)

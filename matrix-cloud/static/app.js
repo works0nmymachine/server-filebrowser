@@ -167,9 +167,43 @@ async function admin(section){
 }
 let current,dirty=false,saving=false,delay,conflict=false
 const area=$('body'),cacheKey=()=>'matrix-note-'+me.name
+const noteFonts=new Set(['system','sans','serif','mono','humanist','classic']),noteDisplayKey='matrix-note-display'
+let noteDisplay={font:'mono',numbers:true},mirroredText=null
+function syncNoteGutter(){
+ if(!noteDisplay.numbers)return
+ const mirror=$('noteLineMirror')
+ mirror.style.width=area.clientWidth+'px'
+ mirror.style.transform='translateY('+(-area.scrollTop||0)+'px)'
+}
+function updateNoteLines(){
+ const mirror=$('noteLineMirror')
+ if(!noteDisplay.numbers){if(mirroredText!==null){mirror.replaceChildren();mirroredText=null}return}
+ if(mirroredText!==area.value){
+  // The invisible text uses the textarea's width and font. Each logical line
+  // occupies the same number of wrapped rows; only its first row is numbered.
+  const fragment=document.createDocumentFragment()
+  for(const line of area.value.split('\n'))fragment.append(el('div',line))
+  mirror.replaceChildren(fragment);mirroredText=area.value
+ }
+ syncNoteGutter()
+}
+function applyNoteDisplay(){
+ $('noteFont').value=noteDisplay.font;$('noteEditor').setAttribute('data-font',noteDisplay.font)
+ $('noteNumbers').setAttribute('aria-pressed',String(noteDisplay.numbers));$('noteGutter').hidden=!noteDisplay.numbers
+ updateNoteLines()
+}
+function saveNoteDisplay(){try{localStorage.setItem(noteDisplayKey,JSON.stringify(noteDisplay))}catch{}applyNoteDisplay()}
+function initNoteDisplay(){
+ try{const p=JSON.parse(localStorage.getItem(noteDisplayKey));if(p&&noteFonts.has(p.font))noteDisplay.font=p.font;if(typeof p?.numbers==='boolean')noteDisplay.numbers=p.numbers}catch{}
+ applyNoteDisplay()
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(syncNoteGutter).observe(area)
+}
+$('noteFont').onchange=()=>{if(noteFonts.has($('noteFont').value)){noteDisplay.font=$('noteFont').value;saveNoteDisplay()}}
+on('noteNumbers',()=>{noteDisplay.numbers=!noteDisplay.numbers;saveNoteDisplay()})
+area.onscroll=syncNoteGutter
 function status(t){$('status').textContent=t}
 function remember(){try{localStorage.setItem(cacheKey(),JSON.stringify(current))}catch{}}
-function applyNote(n){current=n;area.value=n.body;dirty=false;conflict=false;remember();status('✓ '+n.author+' · '+date(n.stamp));area.readOnly=!write}
+function applyNote(n){current=n;area.value=n.body;updateNoteLines();dirty=false;conflict=false;remember();status('✓ '+n.author+' · '+date(n.stamp));area.readOnly=!write}
 async function sync(){
  if(!me||saving||dirty||conflict)return
  try{let n=await api('note',{id:current?.id})
@@ -187,9 +221,9 @@ async function save(){
   }else status('Niet opgeslagen · '+e.message)
  }finally{saving=false;if(dirty&&!conflict&&me)delay=setTimeout(save,3000)}
 }
-area.oninput=()=>{dirty=true;status(conflict?'Versieconflict · kies Historie':'Nog niet opgeslagen…');clearTimeout(delay);delay=setTimeout(save,500)}
+area.oninput=()=>{updateNoteLines();dirty=true;status(conflict?'Versieconflict · kies Historie':'Nog niet opgeslagen…');clearTimeout(delay);delay=setTimeout(save,500)}
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
-function openNote(){if(!small.matches){$('note').hidden=false;sync();return}openLayer('note',()=>{$('note').hidden=false;sync()},()=>{$('note').hidden=true;$('note').classList.remove('full')})}
+function openNote(){if(!small.matches){$('note').hidden=false;syncNoteGutter();sync();return}openLayer('note',()=>{$('note').hidden=false;syncNoteGutter();sync()},()=>{$('note').hidden=true;$('note').classList.remove('full')})}
 function closeNote(){
  const kinds=layerIds.map(id=>layers.get(id).kind)
  if(kinds.at(-1)==='expandedNote'){
@@ -274,8 +308,8 @@ async function boot(){
  try{me=await api('me')}catch(e){message(e.message);return}
  write=me.role!=='read';grid=me.prefs.grid;$('shell').hidden=false;$('note').hidden=small.matches||!me.prefs.note
  for(const k of ['add','mkdir','paste','clear'])$(k).hidden=!write
- navigation();area.readOnly=true
- try{const c=JSON.parse(localStorage.getItem(cacheKey()));if(c){area.value=c.body;status('Lokale kopie · controleren…')}}catch{}
+ navigation();area.readOnly=true;initNoteDisplay()
+ try{const c=JSON.parse(localStorage.getItem(cacheKey()));if(c){area.value=c.body;updateNoteLines();status('Lokale kopie · controleren…')}}catch{}
  await Promise.all([load(),sync()]);setInterval(sync,2000)
 }
 boot()
