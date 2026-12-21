@@ -7,10 +7,25 @@ function message(t){$('toast').hidden=false;$('toast').textContent=t;clearTimeou
 // Every transient screen gets its own browser-history entry. Native Back and
 // the in-app close buttons use the same path, without reloading the file list.
 const historySession=Math.random().toString(36).slice(2),layers=new Map()
-let layerIds=[],nextLayerId=0,backPending=false,afterBack
+let layerIds=[],nextLayerId=0,backPending=false,afterBack,historyDepth=0,pendingFolderLink=null
 const topLayer=()=>layers.get(layerIds.at(-1))
 const folderPath=ids=>{for(let i=ids.length-1;i>=0;i--){const l=layers.get(ids[i]);if(l.kind==='folder')return l.folder}return ''}
-history.replaceState({...history.state,matrixSession:historySession,matrixLayers:[]},'')
+const folderHref=p=>'#'+new URLSearchParams({map:p})
+const routeFolder=()=>new URLSearchParams(location.hash.slice(1)).get('map')||''
+const savedRoute=history.state,initialFolder=routeFolder()
+const knownDepth=(state,p)=>state?.matrixFolder===p&&Number.isSafeInteger(state.matrixDepth)&&state.matrixDepth>=0?state.matrixDepth:0
+function routeState(ids){return {matrixSession:historySession,matrixLayers:[...ids],matrixFolder:folderPath(ids),matrixDepth:historyDepth}}
+function folderIds(p){
+ // Rebuild the parent chain from the URL, including after reload or old history entries.
+ const ids=[];let prefix=''
+ for(const part of p?p.split('/'):[]){
+  prefix=prefix?prefix+'/'+part:part
+  const existing=layerIds.find(id=>layers.get(id)?.kind==='folder'&&layers.get(id).folder===prefix)
+  if(existing){ids.push(existing);continue}
+  const id=++nextLayerId;layers.set(id,{kind:'folder',folder:prefix,show:()=>{},hide:()=>{}});ids.push(id)
+ }
+ return ids
+}
 function applyLayers(ids){
  const oldFolder=folderPath(layerIds),newFolder=folderPath(ids)
  let shared=0;while(shared<layerIds.length&&shared<ids.length&&layerIds[shared]===ids[shared])shared++
@@ -18,25 +33,50 @@ function applyLayers(ids){
  if(oldFolder!==newFolder)load(newFolder).catch(e=>message(e.message))
  for(const id of ids.slice(shared)){layerIds.push(id);layers.get(id).show()}
 }
+function replaceFolder(p,depth=0){
+ const ids=folderIds(p);historyDepth=depth
+ history.replaceState(routeState(ids),'',folderHref(p));applyLayers(ids)
+}
 function openLayer(kind,show,hide,replace=topLayer()?.kind==='menu',folder){
  if(backPending)return
  const id=++nextLayerId,ids=layerIds.slice(0,replace?-1:undefined)
  layers.set(id,{kind,show,hide,folder})
- ids.push(id);history[replace?'replaceState':'pushState']({matrixSession:historySession,matrixLayers:ids},'')
+ ids.push(id);if(!replace)historyDepth++
+ history[replace?'replaceState':'pushState'](routeState(ids),'',folderHref(folderPath(ids)))
  applyLayers(ids)
  // A new entry discards the forward branch, so release obsolete DOM snapshots.
  for(const key of layers.keys())if(!ids.includes(key))layers.delete(key)
 }
 function backLayers(count=1,after){
  if(backPending||!layerIds.length)return
- backPending=true;afterBack=after;history.go(-Math.min(count,layerIds.length))
+ count=Math.min(count,layerIds.length)
+ if(count>historyDepth){
+  // A directly opened folder has no guaranteed preceding browser entry.
+  // Never send the Up button outside Matrix Cloud in that case.
+  replaceFolder(folderPath(layerIds.slice(0,-count)));if(after)after();return
+ }
+ backPending=true;afterBack=after;history.go(-count)
 }
 function closeLayer(kind,after){if(topLayer()?.kind===kind)backLayers(1,after)}
-window.addEventListener('popstate',e=>{
- const valid=e.state?.matrixSession===historySession&&Array.isArray(e.state.matrixLayers)&&e.state.matrixLayers.every(id=>layers.has(id))
- applyLayers(valid?e.state.matrixLayers:[])
+function restoreRoute(state){
+ const p=routeFolder()
+ const valid=state?.matrixSession===historySession&&state.matrixFolder===p&&Array.isArray(state.matrixLayers)&&state.matrixLayers.every(id=>layers.has(id))
+ if(valid){
+  historyDepth=knownDepth(state,p);applyLayers(state.matrixLayers)
+ }else{
+  const depth=pendingFolderLink?.target===p?pendingFolderLink.depth:knownDepth(state,p)
+  replaceFolder(p,depth)
+ }
+ pendingFolderLink=null
  const callback=afterBack;backPending=false;afterBack=null;if(callback)callback()
-})
+}
+window.addEventListener('popstate',e=>restoreRoute(e.state))
+window.addEventListener('hashchange',()=>restoreRoute(history.state))
+// The first entry may be a reloaded folder. Restore its URL without adding
+// artificial history entries on startup.
+historyDepth=knownDepth(savedRoute,initialFolder)
+layerIds=folderIds(initialFolder)
+history.replaceState(routeState(layerIds),'',folderHref(initialFolder))
 function modal(t,...children){
  let previous,content=children
  openLayer('dialog',()=>{
@@ -69,6 +109,7 @@ const date=n=>new Date(n*1000).toLocaleString('nl-NL',{dateStyle:'short',timeSty
 const isPhoto=f=>!f.folder&&/\.(jpe?g|png|gif|webp)$/i.test(f.name)
 const url=(f,photo=false,p=path)=>'/file?'+new URLSearchParams({path:p,name:f.name,photo})
 let listSequence=0
+on('up',()=>navigateFolder(path.split('/').slice(0,-1).join('/')))
 function navigateFolder(p){
  if(p===path||backPending)return
  if(p===''||path.startsWith(p+'/')){
@@ -81,6 +122,7 @@ function navigateFolder(p){
 async function load(p=path){
  const request=++listSequence
  if(path!==p){$('search').value='';path=p;items=[];selected=null;render()}
+ $('up').hidden=!p
  $('crumb').replaceChildren(btn('⌂ Mijn cloud',()=>navigateFolder('')))
  let a='';for(const s of p?p.split('/'):[]){const to=a=join(a,s);$('crumb').append('›',btn(s,()=>navigateFolder(to)))}$('crumb').scrollLeft=99999
  let data
@@ -94,7 +136,19 @@ function render(){
  const rows=$('rows'),list=visible();observer.disconnect();rows.replaceChildren();rows.className=grid?'grid':'';$('view').textContent=grid?'☷':'▦'
  if(!grid){let h=el('div',null,'row head');for(const [k,t] of Object.entries({name:'Naam',modified:'Gewijzigd',size:'Grootte'}))h.append(btn(t+(sort===k?(reverse?' ↓':' ↑'):''),()=>order(k)));rows.append(h)}
  for(const f of list){
-  const row=el('div',null,'row'),open=btn('',()=>{selected=f;return f.folder?navigateFolder(join(path,f.name)):isPhoto(f)?view(f):actions(f)})
+  const row=el('div',null,'row')
+  const target=join(path,f.name),open=f.folder?el('a'):btn('',()=>{selected=f;return isPhoto(f)?view(f):actions(f)})
+  if(f.folder){
+   open.href=folderHref(target)
+   open.onclick=e=>{
+    if(e&&(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button>0))return
+    if(backPending){e?.preventDefault();return}
+    if(!e||topLayer()?.kind==='menu'){e?.preventDefault();navigateFolder(target);return}
+    // Ordinary folder clicks use real, native anchor navigation with a
+    // distinct URL. The browser itself adds the history entry.
+    pendingFolderLink={target,depth:historyDepth+1}
+   }
+  }
   const ico=el('div',f.folder?'📁':isPhoto(f)?'🌄':'📄','ico');open.append(ico,el('span',f.name));open.title=f.name
   if(isPhoto(f)&&me.prefs.thumbs)thumbnail(ico,f)
   const more=btn('⋮',()=>{selected=f;actions(f)});more.className='more';more.title='Acties'
@@ -310,6 +364,6 @@ async function boot(){
  for(const k of ['add','mkdir','paste','clear'])$(k).hidden=!write
  navigation();area.readOnly=true;initNoteDisplay()
  try{const c=JSON.parse(localStorage.getItem(cacheKey()));if(c){area.value=c.body;updateNoteLines();status('Lokale kopie · controleren…')}}catch{}
- await Promise.all([load(),sync()]);setInterval(sync,2000)
+ await Promise.all([load(initialFolder),sync()]);setInterval(sync,2000)
 }
 boot()

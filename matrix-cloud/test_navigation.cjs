@@ -6,11 +6,17 @@ function node(tag='div'){
  return {tagName:tag.toUpperCase(),hidden:true,open:false,childNodes:[],style:{},value:'',clientWidth:320,scrollTop:0,attributes:{},setAttribute(k,v){this.attributes[k]=v},classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k),toggle:k=>classes.has(k)?classes.delete(k):classes.add(k)},append(...n){this.childNodes.push(...n)},prepend(...n){this.childNodes.unshift(...n)},replaceChildren(...n){this.childNodes=n.flatMap(x=>x?.isFragment?x.childNodes:[x])},addEventListener(k,f){this[k]=f},showModal(){this.open=true},close(){this.open=false},getBoundingClientRect(){return {left:20}},removeAttribute(){},offsetWidth:220}
 }
 const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)}
-const listeners={},states=[null];let pointer=0,nextPop
-const history={get state(){return states[pointer]},replaceState(s){states[pointer]=s},pushState(s){states.splice(++pointer,Infinity,s)},go(n){assert.ok(pointer+n>=0);nextPop=()=>{pointer+=n;listeners.popstate({state:states[pointer]})}},back(){this.go(-1)},forward(){this.go(1)}}
+const listeners={},states=[null],urls=[''];let pointer=0,nextPop
+const location={get hash(){return urls[pointer]}}
+const history={get state(){return states[pointer]},replaceState(s,_,url){states[pointer]=s;if(url!==undefined)urls[pointer]=url},pushState(s,_,url){const previous=urls[pointer];states.splice(++pointer,Infinity,s);urls.splice(pointer,Infinity,url??previous)},go(n){assert.ok(pointer+n>=0);nextPop=()=>{const previous=location.hash;pointer+=n;listeners.popstate({state:states[pointer]});if(location.hash!==previous)listeners.hashchange()}},back(){this.go(-1)},forward(){this.go(1)}}
+function nativeClick(anchor){
+ assert.equal(anchor.tagName,'A')
+ let prevented=false;anchor.onclick({button:0,preventDefault(){prevented=true}})
+ if(!prevented){history.pushState(null,'',anchor.href);listeners.popstate({state:null});listeners.hashchange()}
+}
 const pop=()=>{assert.ok(nextPop);const f=nextPop;nextPop=null;f()}
 const storage=new Map()
-const context=vm.createContext({localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},document:{getElementById:get,createElement:node,createDocumentFragment(){return Object.assign(node(),{isFragment:true})},addEventListener(k,f){listeners[k]=f}},window:{addEventListener(k,f){listeners[k]=f}},history,matchMedia:()=>({matches:true}),IntersectionObserver:class{disconnect(){} observe(){}},innerWidth:390,URLSearchParams,URL:{revokeObjectURL(){}},console,setTimeout,clearTimeout})
+const context=vm.createContext({localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},document:{getElementById:get,createElement:node,createDocumentFragment(){return Object.assign(node(),{isFragment:true})},addEventListener(k,f){listeners[k]=f}},window:{addEventListener(k,f){listeners[k]=f}},history,location,matchMedia:()=>({matches:true}),IntersectionObserver:class{disconnect(){} observe(){}},innerWidth:390,URLSearchParams,URL:{revokeObjectURL(){}},console,setTimeout,clearTimeout})
 vm.runInContext(fs.readFileSync(__dirname+'/static/app.js','utf8').replace(/\nboot\(\)\s*$/,'\n'),context)
 const run=s=>vm.runInContext(s,context),click=id=>get(id).onclick()
 run("me={role:'admin',prefs:{}};write=true;path='family/photos';sync=()=>{};navigation()")
@@ -61,22 +67,31 @@ history.back();pop();assert.equal(pointer,0);assert.equal(get('dialog').open,fal
  const settle=()=>new Promise(resolve=>setImmediate(resolve))
  run("path='';dirty=false;grid=false;api=async(action,{path}={})=>path==='family/photos'?[]:[{name:path?'photos':'family',folder:true,modified:0,size:0}];load()")
  await settle()
- get('rows').childNodes[1].childNodes[0].onclick();await settle()
- assert.equal(run('path'),'family');assert.equal(pointer,1)
- get('rows').childNodes[1].childNodes[0].onclick();await settle()
- assert.equal(run('path'),'family/photos');assert.equal(pointer,2)
- click('pad');history.back();pop();assert.equal(run('path'),'family/photos');assert.equal(pointer,2);assert.equal(get('note').hidden,true)
- get('nav').childNodes[0].onclick();history.back();pop();assert.equal(run('path'),'family/photos');assert.equal(pointer,2)
- history.back();pop();await settle();assert.equal(run('path'),'family');assert.equal(pointer,1)
- history.forward();pop();await settle();assert.equal(run('path'),'family/photos');assert.equal(pointer,2)
+ nativeClick(get('rows').childNodes[1].childNodes[0]);await settle()
+ assert.equal(run('path'),'family');assert.equal(pointer,1);assert.equal(location.hash,'#map=family')
+ nativeClick(get('rows').childNodes[1].childNodes[0]);await settle()
+ assert.equal(run('path'),'family/photos');assert.equal(pointer,2);assert.equal(location.hash,'#map=family%2Fphotos')
+ click('pad');history.back();pop();assert.equal(run('path'),'family/photos');assert.equal(pointer,2);assert.equal(location.hash,'#map=family%2Fphotos');assert.equal(get('note').hidden,true)
+ get('nav').childNodes[0].onclick();history.back();pop();assert.equal(run('path'),'family/photos');assert.equal(pointer,2);assert.equal(location.hash,'#map=family%2Fphotos')
+ history.back();pop();await settle();assert.equal(run('path'),'family');assert.equal(pointer,1);assert.equal(location.hash,'#map=family')
+ history.forward();pop();await settle();assert.equal(run('path'),'family/photos');assert.equal(pointer,2);assert.equal(location.hash,'#map=family%2Fphotos')
  get('crumb').childNodes[0].onclick();pop();await settle();assert.equal(run('path'),'');assert.equal(pointer,0)
- get('rows').childNodes[1].childNodes[0].onclick();await settle()
- get('rows').childNodes[1].childNodes[0].onclick();await settle()
- get('crumb').childNodes[2].onclick();pop();await settle();assert.equal(run('path'),'family');assert.equal(pointer,1)
+ nativeClick(get('rows').childNodes[1].childNodes[0]);await settle()
+ nativeClick(get('rows').childNodes[1].childNodes[0]);await settle()
+ get('crumb').childNodes[2].onclick();pop();await settle();assert.equal(run('path'),'family');assert.equal(pointer,1);assert.equal(location.hash,'#map=family')
  // A slower, obsolete response must not overwrite the parent listing.
  run("api=(action,{path})=>path==='family/photos'?new Promise(resolve=>globalThis.finishChild=resolve):Promise.resolve([{name:'photos',folder:true,modified:0,size:0}])")
- get('rows').childNodes[1].childNodes[0].onclick()
+ nativeClick(get('rows').childNodes[1].childNodes[0])
  history.back();pop();await settle();run("finishChild([{name:'wrong',folder:true,modified:0,size:0}])");await settle()
  assert.equal(run('path'),'family');assert.equal(run('items[0].name'),'photos')
+ // An old browser history state (e.g. after a page refresh) restores the path.
+ history.pushState({matrixSession:'old',matrixFolder:'family/photos',matrixDepth:2},'','#map=family%2Fphotos')
+ listeners.popstate({state:history.state})
+ assert.equal(run('path'),'family/photos');assert.equal(run('historyDepth'),2)
+ history.back();pop();await settle();assert.equal(run('path'),'family')
+ // A bookmarked deep path must not use browser Back for the explicit Up button.
+ history.pushState(null,'','#map=family%2Fphotos');listeners.hashchange()
+ assert.equal(run('historyDepth'),0)
+ click('up');await settle();assert.equal(run('path'),'family');assert.equal(location.hash,'#map=family')
  console.log('Navigation tests passed: folders, breadcrumbs, forward, stale responses, note, menu, photo and dialogs')
 })().catch(err=>{console.error(err);process.exitCode=1})
