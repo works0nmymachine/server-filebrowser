@@ -132,14 +132,14 @@ async def guard(req,call):
     try:r=await call(req)
     except (OSError,ValueError,TypeError,KeyError,AttributeError,sqlite3.Error,UnicodeError) as e:
         r=JSONResponse({'detail':'Naam bestaat al' if isinstance(e,FileExistsError) else 'Controleer naam, rechten en vrije ruimte. Alleen lege mappen kunnen weg.'},400)
-    r.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"})
+    r.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"})
     return r
 @app.get('/')
 async def home():return FileResponse('static/index.html')
 @app.get('/static/{name}')
 async def static(name:str):
-    require(name in ('app.js','style.css','logo.svg','icon-192.png','icon-512.png','manifest.webmanifest'))
-    return FileResponse('static/'+name,media_type='application/manifest+json' if name=='manifest.webmanifest' else None)
+    require(name in ('app.js','style.css','logo.svg','icon-192.png','icon-512.png','manifest.webmanifest','terminal-mono.woff'))
+    return FileResponse('static/'+name,media_type={'manifest.webmanifest':'application/manifest+json','terminal-mono.woff':'font/woff'}.get(name))
 def identity(req,write=False,admin=False):
     require(allowed_client(req),'Alleen lokaal netwerk',403)
     return 'Lokaal netwerk','admin'

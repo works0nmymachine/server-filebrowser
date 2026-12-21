@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs')
 function node(tag='div'){
  const classes=new Set()
- return {tagName:tag.toUpperCase(),hidden:true,open:false,childNodes:[],style:{},value:'',clientWidth:320,scrollTop:0,attributes:{},setAttribute(k,v){this.attributes[k]=v},classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k),toggle:k=>classes.has(k)?classes.delete(k):classes.add(k)},append(...n){this.childNodes.push(...n)},prepend(...n){this.childNodes.unshift(...n)},replaceChildren(...n){this.childNodes=n.flatMap(x=>x?.isFragment?x.childNodes:[x])},addEventListener(k,f){this[k]=f},showModal(){this.open=true},close(){this.open=false},getBoundingClientRect(){return {left:20}},removeAttribute(){},offsetWidth:220}
+ return {tagName:tag.toUpperCase(),hidden:true,open:false,childNodes:[],style:{setProperty(k,v){this[k]=v}},value:'',clientWidth:320,scrollTop:0,attributes:{},setAttribute(k,v){this.attributes[k]=v},classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k),toggle:k=>classes.has(k)?classes.delete(k):classes.add(k)},append(...n){this.childNodes.push(...n)},prepend(...n){this.childNodes.unshift(...n)},replaceChildren(...n){this.childNodes=n.flatMap(x=>x?.isFragment?x.childNodes:[x])},addEventListener(k,f){this[k]=f},showModal(){this.open=true},close(){this.open=false},getBoundingClientRect(){return {left:20}},removeAttribute(){},offsetWidth:220}
 }
 const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)}
 const listeners={},states=[null],urls=[''];let pointer=0,nextPop
@@ -24,6 +24,7 @@ run("initNoteDisplay()")
 assert.equal(get('noteFont').value,'mono')
 assert.equal(get('noteNumbers').attributes['aria-pressed'],'true')
 assert.equal(get('noteLineMirror').childNodes.length,1)
+assert.equal(get('noteEditor').style['--gutter'],'17px')
 run("applyNote({id:1,body:'one\\n\\nthree\\n',stamp:0,author:'test'})")
 assert.deepEqual(get('noteLineMirror').childNodes.map(n=>n.textContent),['one','','three',''])
 get('body').scrollTop=64;get('body').onscroll()
@@ -39,6 +40,9 @@ assert.equal(get('noteFont').value,'serif');assert.equal(get('noteGutter').hidde
 click('noteNumbers');assert.equal(get('noteLineMirror').childNodes.length,4)
 get('body').value='edited';run('updateNoteLines()');assert.equal(get('noteLineMirror').childNodes[0].textContent,'edited')
 assert.equal(JSON.parse(storage.get('matrix-note-display')).numbers,true)
+get('body').value='x\n'.repeat(10);run('updateNoteLines()');assert.equal(get('noteEditor').style['--gutter'],'25px')
+get('body').value='x\n'.repeat(100);run('updateNoteLines()');assert.equal(get('noteEditor').style['--gutter'],'33px')
+get('body').value='x';run('updateNoteLines()');assert.equal(get('noteEditor').style['--gutter'],'17px')
 
 click('pad');assert.equal(get('note').hidden,false);assert.equal(pointer,1)
 get('body').value='Unsaved text';run('dirty=true')

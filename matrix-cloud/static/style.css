@@ -16,14 +16,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45dvh;overflow:auto}#
 .note-tools select{flex:1;min-width:0;max-width:100%;padding:7px 8px}
 #noteNumbers{border:1px solid var(--line);font-size:13px;padding:8px 10px}
 #noteNumbers[aria-pressed="true"]{background:var(--soft);color:var(--accent);border-color:var(--accent)}
-#noteEditor{--gutter:3.25rem;display:flex;flex:1;min-height:0;min-width:0;margin:12px 0;font-family:system-ui,sans-serif;font-size:17px;line-height:32px}
+@font-face{font-family:MatrixTerminal;src:url("/static/terminal-mono.woff") format("woff");font-style:normal;font-weight:400;font-display:swap}
+#noteEditor{--gutter:17px;display:flex;flex:1;min-height:0;min-width:0;margin:12px 0;font-family:system-ui,sans-serif;font-size:17px;line-height:32px}
 #noteEditor[data-font="sans"]{font-family:Arial,Helvetica,sans-serif}
 #noteEditor[data-font="serif"]{font-family:Georgia,serif}
-#noteEditor[data-font="mono"]{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
+#noteEditor[data-font="mono"],#noteEditor[data-font="mono"] #body,#noteEditor[data-font="mono"] #noteLineMirror{font-family:MatrixTerminal,"DejaVu Sans Mono",monospace;font-kerning:none;font-variant-ligatures:none;font-synthesis:none;letter-spacing:0;font-feature-settings:"liga" 0,"calt" 0,"kern" 0}
 #noteEditor[data-font="humanist"]{font-family:Verdana,Tahoma,sans-serif}
 #noteEditor[data-font="classic"]{font-family:"Times New Roman",Times,serif}
-#body{display:block;flex:1;width:0;min-width:0;height:100%;resize:none;border:none;outline:none;margin:0;padding:0 8px;font:inherit;letter-spacing:inherit;white-space:pre-wrap;overflow-wrap:break-word;tab-size:8;overflow:auto;background:repeating-linear-gradient(transparent 0 31px,var(--line) 31px 32px);background-attachment:local}
+#body{display:block;flex:1;width:0;min-width:0;height:100%;resize:none;border:none;outline:none;margin:0;padding:0 5px;font:inherit;letter-spacing:inherit;white-space:pre-wrap;overflow-wrap:break-word;tab-size:8;overflow:auto;background:repeating-linear-gradient(transparent 0 31px,var(--line) 31px 32px);background-attachment:local}
 #noteGutter{position:relative;flex:0 0 var(--gutter);overflow:hidden;border-right:1px solid var(--line);user-select:none;pointer-events:none}
 #noteLineMirror{position:absolute;top:0;left:100%;overflow:visible;font:inherit;letter-spacing:inherit;color:transparent;counter-reset:note-line;white-space:pre-wrap;overflow-wrap:break-word;tab-size:8}
-#noteLineMirror>div{position:relative;min-height:32px;padding:0 8px;counter-increment:note-line}
-#noteLineMirror>div::before{content:counter(note-line);position:absolute;top:0;right:100%;width:var(--gutter);padding-right:8px;text-align:right;font:12px/32px ui-monospace,monospace;color:var(--sub)}
+#noteLineMirror>div{position:relative;min-height:32px;padding:0 5px;counter-increment:note-line}
+#noteLineMirror>div::before{content:counter(note-line);position:absolute;top:0;right:100%;box-sizing:border-box;width:var(--gutter);padding-right:4px;text-align:right;font:12px/32px MatrixTerminal,monospace;color:var(--sub)}

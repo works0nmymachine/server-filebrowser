@@ -236,7 +236,9 @@ function updateNoteLines(){
   // The invisible text uses the textarea's width and font. Each logical line
   // occupies the same number of wrapped rows; only its first row is numbered.
   const fragment=document.createDocumentFragment()
-  for(const line of area.value.split('\n'))fragment.append(el('div',line))
+  const lines=area.value.split('\n')
+  $('noteEditor').style.setProperty('--gutter',(String(lines.length).length*8+9)+'px')
+  for(const line of lines)fragment.append(el('div',line))
   mirror.replaceChildren(fragment);mirroredText=area.value
  }
  syncNoteGutter()
