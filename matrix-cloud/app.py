@@ -1,8 +1,9 @@
-import os, stat, contextlib, ctypes, errno, secrets, sqlite3, json, shutil, ipaddress
+import os, stat, contextlib, ctypes, errno, secrets, sqlite3, json, shutil, ipaddress, zipfile, time
 from urllib.parse import quote, urlsplit
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import FastAPI, Request, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 from security import lockdown
 
 ROOT=os.environ.get('DATA','/srv')
@@ -69,6 +70,65 @@ def move(fd,n,target,new):
     require(valid(new))
     if libc.renameat2(fd,n.encode(),target,new.encode(),1)!=0:
         e=ctypes.get_errno();raise OSError(e,os.strerror(e))
+
+# Download planning uses the same descriptor-based, no-follow readers as
+# individual downloads. Only ordinary files and directories enter an archive.
+DOWNLOAD_MAX_ENTRIES=5000
+archive_plans={}
+def download_plan(path,names):
+    require(type(names)==list and 0<len(names)<=500 and all(valid(n) for n in names),'Selecteer maximaal 500 items')
+    require(len(set(names))==len(names))
+    entries=[];skipped=0
+    def visit(parent,n,relative,depth,selected=False):
+        nonlocal skipped
+        require(depth<=64 and len(entries)+skipped<DOWNLOAD_MAX_ENTRIES,'Download bevat te veel items of te veel mapniveaus',413)
+        with directory(parent) as fd:
+            try:f=info(fd,n)
+            except (HTTPException,OSError,UnicodeError):
+                if selected:raise
+                skipped+=1;return
+        entries.append(dict(path=parent,name=n,relative=relative,folder=f['folder']))
+        if f['folder']:
+            child=parent+'/'+n if parent else n
+            with directory(child) as fd, os.scandir(fd) as children:
+                for entry in children:visit(child,entry.name,relative+'/'+entry.name,depth+1)
+    for n in names:visit(path,n,n,0,True)
+    return entries,skipped
+
+class ZipSink:
+    # Non-seekable output: zipfile emits streaming data descriptors and ZIP64.
+    def __init__(self):self.parts=[]
+    def write(self,data):
+        if data:self.parts.append(bytes(data))
+        return len(data)
+    def flush(self):pass
+    def drain(self):
+        parts,self.parts=self.parts,[]
+        return parts
+
+def zip_chunks(entries):
+    sink=ZipSink()
+    with zipfile.ZipFile(sink,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=1,allowZip64=True) as archive:
+        for entry in entries:
+            if entry['folder']:
+                archive.writestr(entry['relative']+'/',b'')
+                yield from sink.drain()
+                continue
+            with directory(entry['path']) as fd,reader(fd,entry['name']) as src:
+                with archive.open(entry['relative'],'w',force_zip64=True) as dst:
+                    while data:=src.read(262144):
+                        dst.write(data);yield from sink.drain()
+                yield from sink.drain()
+    yield from sink.drain()
+
+def register_archive(entries,name):
+    now=time.monotonic()
+    for key in list(archive_plans):
+        if archive_plans[key][0]<now:archive_plans.pop(key,None)
+    while len(archive_plans)>=8:archive_plans.pop(next(iter(archive_plans)))
+    token=secrets.token_urlsafe(24)
+    archive_plans[token]=(now+600,entries,name)
+    return token
 
 @contextlib.contextmanager
 def output(fd,n):
@@ -157,6 +217,16 @@ async def api(action:str,req:Request):
     n,r=identity(req)
     if action=='me':return dict(name=n,role=r,prefs=prefs(),open=True)
     if action=='list':return listing(d['path'])
+    if action=='download-plan':
+        require(d['mode'] in ('zip','files'))
+        entries,skipped=await run_in_threadpool(download_plan,d['path'],d['names'])
+        files=[e for e in entries if not e['folder']]
+        result=dict(count=len(files),skipped=skipped)
+        if d['mode']=='zip':
+            name=(d['names'][0] if len(d['names'])==1 else 'Matrix-bestanden')+'.zip'
+            result.update(token=register_archive(entries,name),name=name)
+        else:result['files']=files
+        return result
     if action=='change':identity(req,write=True);change(d);return True
     if action=='note':
         cur=note()
@@ -204,3 +274,18 @@ async def download(req:Request,path:str,name:str,photo:bool=False):
         with f:
             while data:=f.read(262144):yield data
     return StreamingResponse(chunks(),media_type=mime,background=BackgroundTask(f.close),headers={'Content-Disposition':('inline' if photo else 'attachment')+"; filename*=UTF-8''"+quote(name,safe='')})
+
+@app.get('/archive')
+async def archive(req:Request,token:str|None=None,path:str|None=None,names:list[str]|None=Query(default=None)):
+    identity(req)
+    if token:
+        plan=archive_plans.get(token)
+        require(plan is not None and plan[0]>=time.monotonic(),'Downloadlink verlopen. Kies de bestanden opnieuw.',404)
+        _,entries,name=plan
+    else:
+        # A browser drag must supply its download URL synchronously; do the
+        # exact same safe traversal when the OS starts fetching the archive.
+        require(path is not None)
+        entries,_=await run_in_threadpool(download_plan,path,names)
+        name=(names[0] if len(names)==1 else 'Matrix-bestanden')+'.zip'
+    return StreamingResponse(zip_chunks(entries),media_type='application/zip',headers={'Content-Disposition':"attachment; filename*=UTF-8''"+quote(name,safe='')})

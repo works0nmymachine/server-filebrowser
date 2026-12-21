@@ -108,7 +108,19 @@ function size(n){let u=0;while(n>=1024&&u<4){n/=1024;u++}return n.toFixed(u?1:0)
 const date=n=>new Date(n*1000).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}),join=(p,n)=>p?p+'/'+n:n
 const isPhoto=f=>!f.folder&&/\.(jpe?g|png|gif|webp)$/i.test(f.name)
 const url=(f,photo=false,p=path)=>'/file?'+new URLSearchParams({path:p,name:f.name,photo})
-let listSequence=0
+let listSequence=0,selectMode=false
+const selection=new Set()
+function selectionUI(){
+ $('selectionBar').hidden=!selectMode;$('selectFiles').setAttribute('aria-pressed',String(selectMode))
+ $('selectionCount').textContent=selection.size+' geselecteerd';$('downloadSelected').disabled=!selection.size
+ $('selectAll').textContent=visible().length&&visible().every(f=>selection.has(f.name))?'Deselecteer alles':'Alles'
+}
+function stopSelection(){selectMode=false;selection.clear();render()}
+function toggleFile(f){if(selection.has(f.name))selection.delete(f.name);else selection.add(f.name);render()}
+on('selectFiles',()=>{selectMode=!selectMode;if(!selectMode)selection.clear();render()})
+on('clearSelection',stopSelection)
+on('selectAll',()=>{const list=visible(),all=list.length&&list.every(f=>selection.has(f.name));for(const f of list)all?selection.delete(f.name):selection.add(f.name);render()})
+on('downloadSelected',()=>chooseDownload(items.filter(f=>selection.has(f.name))))
 on('up',()=>navigateFolder(path.split('/').slice(0,-1).join('/')))
 function navigateFolder(p){
  if(p===path||backPending)return
@@ -121,27 +133,44 @@ function navigateFolder(p){
 }
 async function load(p=path){
  const request=++listSequence
- if(path!==p){$('search').value='';path=p;items=[];selected=null;render()}
+ if(path!==p){$('search').value='';path=p;items=[];selected=null;selectMode=false;selection.clear();render()}
  $('up').hidden=!p
  $('crumb').replaceChildren(btn('⌂ Mijn cloud',()=>navigateFolder('')))
  let a='';for(const s of p?p.split('/'):[]){const to=a=join(a,s);$('crumb').append('›',btn(s,()=>navigateFolder(to)))}$('crumb').scrollLeft=99999
  let data
  try{data=await api('list',{path:p})}catch(e){if(request!==listSequence)return;throw e}
  if(request!==listSequence)return
- items=data;selected=null;render()
+ items=data;selected=null;for(const name of selection)if(!data.some(f=>f.name===name))selection.delete(name);render()
 }
 function visible(){return items.filter(f=>f.name.toLowerCase().includes($('search').value.toLowerCase())).sort((a,b)=>b.folder-a.folder||(reverse?-1:1)*(sort==='name'?a.name.localeCompare(b.name,'nl',{numeric:true}):a[sort]-b[sort]))}
 function order(k){reverse=sort===k?!reverse:false;sort=k;render()}
+function dragDownload(e,f){
+ const chosen=selectMode&&selection.has(f.name)?items.filter(item=>selection.has(item.name)):[f]
+ const zip=chosen.length!==1||chosen[0].folder
+ let href,name,mime
+ if(zip){
+  const q=new URLSearchParams({path});for(const item of chosen)q.append('names',item.name)
+  href='/archive?'+q;name=(chosen.length===1?chosen[0].name:'Matrix-bestanden')+'.zip';mime='application/zip'
+  if(chosen.length>500||href.length>7000){e.preventDefault();message('Selectie te groot om te slepen. Gebruik Downloaden.');return}
+ }else{href=url(chosen[0]);name=chosen[0].name;mime='application/octet-stream'}
+ if(!e.dataTransfer)return
+ e.dataTransfer.effectAllowed='copy'
+ e.dataTransfer.clearData()
+ // Chromium's native drag-out protocol accepts one download URL. Never
+ // pass text/uri-list here: unsupported browsers might create a shortcut.
+ e.dataTransfer.setData('DownloadURL',mime+':'+name.replace(/[:\\/]/g,'_')+':'+location.origin+href)
+}
 function render(){
- const rows=$('rows'),list=visible();observer.disconnect();rows.replaceChildren();rows.className=grid?'grid':'';$('view').textContent=grid?'☷':'▦'
+ const rows=$('rows'),list=visible();observer.disconnect();rows.replaceChildren();rows.className=(grid?'grid':'')+(selectMode?' selecting':'');$('view').textContent=grid?'☷':'▦'
  if(!grid){let h=el('div',null,'row head');for(const [k,t] of Object.entries({name:'Naam',modified:'Gewijzigd',size:'Grootte'}))h.append(btn(t+(sort===k?(reverse?' ↓':' ↑'):''),()=>order(k)));rows.append(h)}
  for(const f of list){
-  const row=el('div',null,'row')
-  const target=join(path,f.name),open=f.folder?el('a'):btn('',()=>{selected=f;return isPhoto(f)?view(f):actions(f)})
+  const row=el('div',null,'row');row.draggable=true;row.ondragstart=e=>dragDownload(e,f)
+  const target=join(path,f.name),open=f.folder?el('a'):btn('',()=>{if(selectMode)return toggleFile(f);selected=f;return isPhoto(f)?view(f):actions(f)})
   if(f.folder){
    open.href=folderHref(target)
    open.onclick=e=>{
     if(e&&(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button>0))return
+    if(selectMode){e?.preventDefault();toggleFile(f);return}
     if(backPending){e?.preventDefault();return}
     if(!e||topLayer()?.kind==='menu'){e?.preventDefault();navigateFolder(target);return}
     // Ordinary folder clicks use real, native anchor navigation with a
@@ -149,16 +178,22 @@ function render(){
     pendingFolderLink={target,depth:historyDepth+1}
    }
   }
+  open.draggable=true
   const ico=el('div',f.folder?'📁':isPhoto(f)?'🌄':'📄','ico');open.append(ico,el('span',f.name));open.title=f.name
   if(isPhoto(f)&&me.prefs.thumbs)thumbnail(ico,f)
   const more=btn('⋮',()=>{selected=f;actions(f)});more.className='more';more.title='Acties'
+  if(selectMode){
+   const check=el('input',null,'choose-item');check.type='checkbox';check.checked=selection.has(f.name);check.setAttribute('aria-label','Selecteer '+f.name);check.onchange=()=>toggleFile(f)
+   if(check.checked)row.classList.add('chosen');row.append(check)
+  }
   row.append(open,el('small',date(f.modified)),el('small',f.folder?'—':size(f.size)),more);rows.append(row)
  }
- $('count').textContent=list.length?list.length+' items':'Geen bestanden gevonden'
+ $('count').textContent=list.length?list.length+' items':'Geen bestanden gevonden';selectionUI()
 }
 function actions(f){
  if(!f)return message('Kies een bestand via de drie puntjes')
  modal(f.name,el('p',date(f.modified)+(f.folder?'':' · '+size(f.size))))
+ if(f.folder)panel.append(btn('↓ Downloaden',()=>chooseDownload([f])))
  if(!f.folder){const a=el('a','↓ Downloaden');a.href=url(f);a.download=f.name;panel.append(a)
  if(isPhoto(f))panel.append(btn('Foto bekijken',()=>{if(!viewer.hidden)closeDialog();else view(f,true)}))}
  if(write)for(const [op,label] of Object.entries({rename:'Hernoemen',move:'Verplaatsen',copy:'Kopiëren',delete:'Verwijderen'})){
@@ -174,6 +209,33 @@ function actions(f){
    closeDialog(()=>{if(!viewer.hidden)closePhoto()});await load()
   }))
  }
+}
+function chooseDownload(files){
+ if(!files.length)return message('Selecteer eerst bestanden of mappen')
+ if(files.length>500)return message('Selecteer maximaal 500 items per download')
+ const base=path,names=files.map(f=>f.name),result=el('div',null,'download-result')
+ let busy=false
+ const prepare=async mode=>{
+  if(busy)return
+  busy=true;result.replaceChildren(el('p','Download voorbereiden…'))
+  try{
+   const plan=await api('download-plan',{path:base,names,mode})
+   result.replaceChildren(el('p',plan.count+' bestanden'+(plan.skipped?' · '+plan.skipped+' geblokkeerde items overgeslagen':'')))
+   if(mode==='zip'){
+    const a=el('a','↓ '+plan.name);a.href='/archive?'+new URLSearchParams({token:plan.token});a.download=plan.name;result.append(a)
+    if(result.isConnected)a.click()
+   }else{
+    if(!plan.files.length){result.append(el('p','Geen bestanden om los te downloaden. Gebruik ZIP voor lege mappen.'));return}
+    const links=el('div',null,'download-links'),anchors=[]
+    for(const f of plan.files){
+     const a=el('a','↓ '+f.relative);a.href=url(f,false,f.path);a.download=f.name;links.append(a);anchors.push(a)
+    }
+    result.append(el('p','Losse downloads maken geen mappen aan. Sta meerdere downloads toe als je browser daarom vraagt.'),btn('↓ Download alles ('+anchors.length+')',()=>{for(const a of anchors)a.click()}),links)
+   }
+  }catch(e){result.replaceChildren(el('p',e.message))}
+  finally{busy=false}
+ }
+ modal('Downloaden · '+files.length+' geselecteerd',btn('↓ Als ZIP (met mappen)',()=>prepare('zip')),btn('↓ Als losse bestanden',()=>prepare('files')),result)
 }
 async function create(op){const name=prompt(op==='mkdir'?'Mapnaam':'Bestandsnaam');if(name){await api('change',{op,path,name});await load()}}
 async function upload(files){

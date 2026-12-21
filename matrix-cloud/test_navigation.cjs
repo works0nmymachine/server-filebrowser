@@ -7,7 +7,7 @@ function node(tag='div'){
 }
 const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)}
 const listeners={},states=[null],urls=[''];let pointer=0,nextPop
-const location={get hash(){return urls[pointer]}}
+const location={origin:'http://192.168.2.24:3923',get hash(){return urls[pointer]}}
 const history={get state(){return states[pointer]},replaceState(s,_,url){states[pointer]=s;if(url!==undefined)urls[pointer]=url},pushState(s,_,url){const previous=urls[pointer];states.splice(++pointer,Infinity,s);urls.splice(pointer,Infinity,url??previous)},go(n){assert.ok(pointer+n>=0);nextPop=()=>{const previous=location.hash;pointer+=n;listeners.popstate({state:states[pointer]});if(location.hash!==previous)listeners.hashchange()}},back(){this.go(-1)},forward(){this.go(1)}}
 function nativeClick(anchor){
  assert.equal(anchor.tagName,'A')
@@ -97,5 +97,24 @@ history.back();pop();assert.equal(pointer,0);assert.equal(get('dialog').open,fal
  history.pushState(null,'','#map=family%2Fphotos');listeners.hashchange()
  assert.equal(run('historyDepth'),0)
  click('up');await settle();assert.equal(run('path'),'family');assert.equal(location.hash,'#map=family')
+ // Multiselect and ZIP / loose download options, including drag-out payload.
+ run("items=[{name:'folder',folder:true,modified:0,size:0},{name:'test.txt',folder:false,modified:0,size:1}];render()")
+ click('selectFiles');assert.equal(get('selectionBar').hidden,false)
+ const folderRow=get('rows').childNodes[1]
+ nativeClick(folderRow.childNodes[1]);assert.equal(run('selection.size'),1);assert.equal(run('path'),'family')
+ click('selectAll');assert.equal(run('selection.size'),2)
+ let transfer={}
+ const drag={dataTransfer:{clearData(){},setData(k,v){transfer[k]=v}},preventDefault(){throw Error('unexpected cancelled drag')}}
+ get('rows').childNodes[1].ondragstart(drag)
+ assert.match(transfer.DownloadURL,/^application\/zip:Matrix-bestanden\.zip:http:\/\/192\.168\.2\.24:3923\/archive\?/)
+ assert.match(transfer.DownloadURL,/names=folder/);assert.match(transfer.DownloadURL,/names=test.txt/)
+ run("api=async(action,data)=>{if(action!=='download-plan')return [];globalThis.lastDownload=data;return data.mode==='zip'?{count:2,skipped:0,name:'Matrix-bestanden.zip',token:'abc'}:{count:1,skipped:0,files:[{path:'family/folder',name:'test.txt',relative:'folder/test.txt'}]}}")
+ click('downloadSelected');assert.equal(get('title').textContent,'Downloaden · 2 geselecteerd')
+ await get('panel').childNodes[0].onclick()
+ assert.equal(run('lastDownload.mode'),'zip');assert.equal(get('panel').childNodes[2].childNodes[1].href,'/archive?token=abc')
+ await get('panel').childNodes[1].onclick()
+ assert.equal(run('lastDownload.mode'),'files');assert.match(get('panel').childNodes[2].childNodes[3].childNodes[0].href,/path=family%2Ffolder/)
+ click('dismiss');pop();click('clearSelection');assert.equal(run('selection.size'),0)
+ transfer={};get('rows').childNodes[2].ondragstart(drag);assert.match(transfer.DownloadURL,/^application\/octet-stream:test\.txt:http:/)
  console.log('Navigation tests passed: folders, breadcrumbs, forward, stale responses, note, menu, photo and dialogs')
 })().catch(err=>{console.error(err);process.exitCode=1})

@@ -1,4 +1,4 @@
-import os,sys,subprocess,tempfile,time,socket
+import os,sys,subprocess,tempfile,time,socket,zipfile,io
 from pathlib import Path
 import httpx
 # Harmless verification of the process-level execution filter.
@@ -43,6 +43,41 @@ with tempfile.TemporaryDirectory() as t:
         assert post('change',op='mkdir',name='docs',path='').is_success
         version=next(f['version'] for f in post('list',path='').json() if f['name']=='test.exe')
         assert post('change',op='move',name='test.exe',version=version,path='',target='docs',new='file.txt').is_success
+        (data/'docs'/'nested').mkdir()
+        (data/'docs'/'nested'/'empty').mkdir()
+        (data/'docs'/'nested'/'één.txt').write_bytes(b'hello')
+        (data/'docs'/'symlink').symlink_to(state)
+        (data/'docs'/'hardlink').hardlink_to(data/'photo.png')
+        # Restore the original single-link photo for the mixed archive.
+        (data/'docs'/'hardlink').unlink()
+        (data/'docs'/'hard-original').write_text('must not be included')
+        (data/'docs'/'hardlink').hardlink_to(data/'docs'/'hard-original')
+        plan=post('download-plan',path='',names=['docs','photo.png'],mode='zip')
+        assert plan.is_success,plan.text
+        plan=plan.json();assert plan['count']==3 and plan['skipped']==3,plan
+        r=client.get('/archive',params={'token':plan['token']})
+        assert r.is_success and r.headers['content-type']=='application/zip'
+        assert 'attachment' in r.headers['content-disposition']
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+            assert set(z.namelist())=={'docs/','docs/file.txt','docs/nested/','docs/nested/empty/','docs/nested/één.txt','photo.png'}
+            assert z.read('docs/file.txt')==b'test'
+            assert z.read('docs/nested/één.txt')==b'hello'
+            assert z.testzip() is None
+            assert not (z.getinfo('docs/file.txt').external_attr >> 16)&0o111
+        loose=post('download-plan',path='',names=['docs','photo.png'],mode='files').json()
+        assert {f['relative'] for f in loose['files']}=={'docs/file.txt','docs/nested/één.txt','photo.png'}
+        assert client.get('/file',params={'path':'docs/nested','name':'één.txt'}).content==b'hello'
+        assert post('download-plan',path='',names=['..'],mode='zip').status_code==400
+        assert post('download-plan',path='',names=['link'],mode='zip').status_code==403
+        assert post('download-plan',path='..',names=['x'],mode='zip').status_code==400
+        assert client.get('/archive',params={'token':'invalid'}).status_code==404
+        dragged=client.get('/archive',params=[('path',''),('names','docs'),('names','photo.png')])
+        assert dragged.is_success
+        with zipfile.ZipFile(io.BytesIO(dragged.content)) as z:assert z.read('docs/file.txt')==b'test'
+        assert client.get('/archive',params={'path':'..','names':'file.txt'}).status_code==400
+        assert client.get('/archive',params={'path':'','names':'link'}).status_code==403
+
+
         assert post('note',body='shared',id=1).is_success
         assert post('note',body='stale',id=1).status_code==409
         assert post('user').status_code==404

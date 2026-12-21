@@ -28,3 +28,20 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45dvh;overflow:auto}#
 #noteLineMirror{position:absolute;top:0;left:100%;overflow:visible;font:inherit;letter-spacing:inherit;color:transparent;counter-reset:note-line;white-space:pre-wrap;overflow-wrap:break-word;tab-size:8}
 #noteLineMirror>div{position:relative;min-height:32px;padding:0 5px;counter-increment:note-line}
 #noteLineMirror>div::before{content:counter(note-line);position:absolute;top:0;right:100%;box-sizing:border-box;width:var(--gutter);padding-right:4px;text-align:right;font:12px/32px MatrixTerminal,monospace;color:var(--sub)}
+
+.selection-bar{background:var(--soft);border:1px solid var(--line);border-radius:9px;padding:4px}
+#selectionCount{flex:1;font-size:13px;color:var(--sub)}
+#selectFiles[aria-pressed="true"],.row.chosen{background:#68edc229}
+#rows.selecting .row:not(.head){grid-template-columns:30px minmax(0,1fr) 155px 90px 45px}
+#rows.selecting .head{padding-left:38px}
+#rows.selecting .row>:is(button,a):nth-child(2){display:flex;gap:12px;align-items:center;text-align:left;overflow:hidden}
+.row .choose-item{padding:0;align-self:center;justify-self:center;width:20px;height:20px;accent-color:var(--accent)}
+#rows.grid.selecting .row{display:flex;padding-left:28px}
+#rows.grid.selecting .choose-item{position:absolute;left:5px;top:8px}
+#rows.grid.selecting .row>:is(button,a):nth-child(2){flex-direction:column;width:100%;padding:8px}
+.download-links{max-height:42dvh;overflow:auto;display:flex;flex-direction:column}
+.download-links a{white-space:normal;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+.download-result>button,.download-result>a{display:block;width:100%;text-align:left}
+@media(max-width:850px){#rows.selecting .row:not(.head){grid-template-columns:26px minmax(0,1fr) 40px}.selection-bar button{padding:7px}.selection-bar{gap:4px}}
+
+@media (hover:hover) and (pointer:fine){.row[draggable=true]>:is(button,a):not(.more){cursor:grab}.row[draggable=true]>:is(button,a):not(.more):active{cursor:grabbing}}
